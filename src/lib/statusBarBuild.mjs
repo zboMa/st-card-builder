@@ -221,24 +221,95 @@ export function styleCss(styleOrDesignId) {
   return designCss(migrateDesignId(styleOrDesignId, styleOrDesignId));
 }
 
+function transformMarkupOnly(html, transform) {
+  var src = String(html || '');
+  var re = /<script\b[\s\S]*?<\/script>/gi;
+  var out = '';
+  var last = 0;
+  var m;
+  while ((m = re.exec(src))) {
+    out += transform(src.slice(last, m.index));
+    out += m[0];
+    last = m.index + m[0].length;
+  }
+  return out + transform(src.slice(last));
+}
+
+function encodeUtf8Base64(text) {
+  var str = String(text == null ? '' : text);
+  if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
+    return Buffer.from(str, 'utf8').toString('base64');
+  }
+  var bytes = new TextEncoder().encode(str);
+  var bin = '';
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function executableScriptType(attrs) {
+  var m = /\btype\s*=\s*["']([^"']*)["']/i.exec(attrs || '');
+  if (!m) return '';
+  var type = m[1].trim().toLowerCase();
+  if (!type) return '';
+  if (type === 'module') return 'module';
+  if (type === 'text/javascript' || type === 'application/javascript'
+    || type === 'text/ecmascript' || type === 'application/ecmascript') return '';
+  return null;
+}
+
+function encodeInlineScripts(html) {
+  var count = 0;
+  var out = String(html || '').replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, function(full, attrs, code) {
+    if (/\bsrc\s*=/i.test(attrs || '')) return '';
+    var type = executableScriptType(attrs);
+    if (type == null) return full;
+    count++;
+    var b64 = encodeUtf8Base64(code);
+    return '<script type="text/plain" data-zb-code="' + b64 + '"'
+      + (type === 'module' ? ' data-zb-type="module"' : '') + '></script>';
+  });
+  return { html: out, count: count };
+}
+
+function buildEncodedScriptLoader() {
+  return '<script data-zb-script-loader>(function(){'
+    + 'var nodes=document.querySelectorAll("script[data-zb-code]");'
+    + 'for(var i=0;i<nodes.length;i++){'
+    + 'var el=nodes[i];'
+    + 'try{'
+    + 'var bin=atob(el.getAttribute("data-zb-code")||"");'
+    + 'var bytes=new Uint8Array(bin.length);'
+    + 'for(var j=0;j<bin.length;j++)bytes[j]=bin.charCodeAt(j);'
+    + 'var code=new TextDecoder().decode(bytes);'
+    + 'var s=document.createElement("script");'
+    + 'var type=el.getAttribute("data-zb-type");if(type)s.type=type;'
+    + 's.textContent=code;'
+    + '(document.body||document.documentElement).appendChild(s);'
+    + '}catch(e){if(window.console&&console.error)console.error("[zb] script decode failed",e);}'
+    + '}'
+    + '})();</script>';
+}
+
 /**
  * 自定义排版：注入片段里路径文本先写成「—」，数值条宽度归零，由酒馆脚本回填。
  * @param {string} bodyHtml
  */
 export function normalizeCustomBodyForSnippet(bodyHtml) {
-  var html = String(bodyHtml || '').replace(
-    /(<span[^>]*\bdata-zb-path="[^"]+"[^>]*>)[\s\S]*?(<\/span>)/gi,
-    '$1—$2'
-  );
-  html = html.replace(
-    /(<[^>]*\bdata-zb-meter="[^"]+"[^>]*style=")([^"]*)(")/gi,
-    function(_m, a, style, c) {
-      var next = String(style || '').replace(/width\s*:\s*[^;]+;?/i, '').trim();
-      if (next && !/;\s*$/.test(next)) next += ';';
-      return a + next + 'width:0%' + c;
-    }
-  );
-  return html;
+  return transformMarkupOnly(bodyHtml, function(part) {
+    var html = String(part || '').replace(
+      /(<span[^>]*\bdata-zb-path="[^"]+"[^>]*>)[\s\S]*?(<\/span>)/gi,
+      '$1—$2'
+    );
+    html = html.replace(
+      /(<[^>]*\bdata-zb-meter="[^"]+"[^>]*style=")([^"]*)(")/gi,
+      function(_m, a, style, c) {
+        var next = String(style || '').replace(/width\s*:\s*[^;]+;?/i, '').trim();
+        if (next && !/;\s*$/.test(next)) next += ';';
+        return a + next + 'width:0%' + c;
+      }
+    );
+    return html;
+  });
 }
 
 function meterWidth(value) {
@@ -286,38 +357,42 @@ export function buildPlainStatusBody(paths, map, placeholderDash) {
  */
 export function fillStatusMarkup(html, map) {
   var values = map || {};
-  var out = String(html || '');
-  out = out.replace(/<([a-zA-Z0-9]+)(\s[^>]*\bdata-zb-path="([^"]+)"[^>]*)>([\s\S]*?)<\/\1>/g, function(_full, tag, attrs, path) {
-    var has = Object.prototype.hasOwnProperty.call(values, path);
-    var raw = has ? values[path] : undefined;
-    var text = (!has || raw == null || raw === '') ? '—' : String(raw);
-    return '<' + tag + attrs + '>' + escHtml(text) + '</' + tag + '>';
+  return transformMarkupOnly(html, function(part) {
+    var out = String(part || '');
+    out = out.replace(/<([a-zA-Z0-9]+)(\s[^>]*\bdata-zb-path="([^"]+)"[^>]*)>([\s\S]*?)<\/\1>/g, function(_full, tag, attrs, path) {
+      var has = Object.prototype.hasOwnProperty.call(values, path);
+      var raw = has ? values[path] : undefined;
+      var text = (!has || raw == null || raw === '') ? '—' : String(raw);
+      return '<' + tag + attrs + '>' + escHtml(text) + '</' + tag + '>';
+    });
+    out = out.replace(/(<[^>]*\bdata-zb-meter=")([^"]+)("[^>]*)>/g, function(full, a, path, b) {
+      var has = Object.prototype.hasOwnProperty.call(values, path);
+      var w = has ? meterWidth(values[path]) : 0;
+      if (/\bstyle="/.test(full)) {
+        return full.replace(/style="[^"]*"/, function(styleAttr) {
+          var inner = styleAttr.slice(7, -1).replace(/width\s*:\s*[^;]+;?/ig, '').trim();
+          if (inner && !/;\s*$/.test(inner)) inner += ';';
+          return 'style="' + inner + 'width:' + w + '%"';
+        });
+      }
+      return a + path + b + ' style="width:' + w + '%">';
+    });
+    return out;
   });
-  out = out.replace(/(<[^>]*\bdata-zb-meter=")([^"]+)("[^>]*)>/g, function(full, a, path, b) {
-    var has = Object.prototype.hasOwnProperty.call(values, path);
-    var w = has ? meterWidth(values[path]) : 0;
-    if (/\bstyle="/.test(full)) {
-      return full.replace(/style="[^"]*"/, function(styleAttr) {
-        var inner = styleAttr.slice(7, -1).replace(/width\s*:\s*[^;]+;?/ig, '').trim();
-        if (inner && !/;\s*$/.test(inner)) inner += ';';
-        return 'style="' + inner + 'width:' + w + '%"';
-      });
-    }
-    return a + path + b + ' style="width:' + w + '%">';
-  });
-  return out;
 }
 
 /** 预览里去掉当前未勾选路径的节点，留下的 path 字符串不改写。 */
 export function keepMarkupPaths(html, paths) {
   var allow = Object.create(null);
   (paths || []).forEach(function(p) { if (p && p.path) allow[p.path] = true; });
-  return String(html || '').replace(
-    /<([a-zA-Z0-9]+)(\s[^>]*\bdata-zb-(?:path|meter)="([^"]+)"[^>]*)>[\s\S]*?<\/\1>/g,
-    function(full, _tag, _attrs, path) {
-      return allow[path] ? full : '';
-    }
-  );
+  return transformMarkupOnly(html, function(part) {
+    return String(part || '').replace(
+      /<([a-zA-Z0-9]+)(\s[^>]*\bdata-zb-(?:path|meter)="([^"]+)"[^>]*)>[\s\S]*?<\/\1>/g,
+      function(full, _tag, _attrs, path) {
+        return allow[path] ? full : '';
+      }
+    );
+  });
 }
 
 function valueMapForPaths(paths, values, useSample) {
@@ -345,13 +420,16 @@ export function buildPreviewHtml(opts) {
   var map = valueMapForPaths(paths, o.values, true);
   var css = String(o.customCss || '');
   var custom = String(o.customBodyHtml || '').trim();
+  var encoded = encodeInlineScripts(custom);
   var body = custom
-    ? fillStatusMarkup(custom, map)
+    ? fillStatusMarkup(encoded.html, map)
     : buildPlainStatusBody(paths, map, false);
   var runtime = buildStatusBarPreviewRuntimeScript(paths, map);
+  var scripts = encoded.count ? buildEncodedScriptLoader() : '';
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>'
     + plainStatusCss() + css
-    + '</style></head><body>' + runtime + '<div class="zb-root" id="zb-status-root">' + body + '</div></body></html>';
+    + '</style></head><body>' + runtime + '<div class="zb-root" id="zb-status-root">' + body + '</div>'
+    + scripts + '</body></html>';
 }
 
 /**
@@ -379,12 +457,14 @@ export function buildStatusBarSnippet(opts) {
   var paths = Array.isArray(o.paths) ? o.paths.map(normalizePathItem) : [];
   var css = String(o.customCss || '');
   var custom = String(o.customBodyHtml || '').trim();
+  var encoded = encodeInlineScripts(custom);
   var body = custom
-    ? normalizeCustomBodyForSnippet(custom)
+    ? normalizeCustomBodyForSnippet(encoded.html)
     : buildPlainStatusBody(paths, null, true);
+  var scripts = encoded.count ? buildEncodedScriptLoader() : '';
   return '<style id="zb-style">' + plainStatusCss() + css + '</style>'
     + '<div class="zb-root" id="zb-status-root" data-zb-mode="' + escAttr(mode) + '">'
-    + body + '</div>';
+    + body + '</div>' + scripts;
 }
 
 function buildStatusBarRuntimeScript() {
@@ -1426,10 +1506,12 @@ export function layoutReviseSource(html, names) {
     return { html: src, names: roster.length ? roster : found, legacy: found.length > 0 };
   }
   var keep = found[0];
-  var stripped = src.replace(/<([a-zA-Z][\w:-]*)([^>]*\bdata-zb-(?:path|meter)="NPC\.([^.]+)\.[^"]*"[^>]*)>[\s\S]*?<\/\1>/g, function(full, _tag, _attrs, name) {
-    return name === keep ? full : '';
+  var stripped = transformMarkupOnly(src, function(part) {
+    var next = String(part || '').replace(/<([a-zA-Z][\w:-]*)([^>]*\bdata-zb-(?:path|meter)="NPC\.([^.]+)\.[^"]*"[^>]*)>[\s\S]*?<\/\1>/g, function(full, _tag, _attrs, name) {
+      return name === keep ? full : '';
+    });
+    return next.split('NPC.' + keep + '.').join('NPC.{{name}}.');
   });
-  stripped = stripped.split('NPC.' + keep + '.').join('NPC.{{name}}.');
   return { html: stripped, names: roster.length ? roster : found, legacy: true };
 }
 

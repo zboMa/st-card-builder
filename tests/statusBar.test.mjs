@@ -49,6 +49,8 @@ import {
   describeMvuPathLayoutSpec,
   buildStatusBarSnippet,
   buildStatusBarRegex,
+  fillStatusMarkup,
+  keepMarkupPaths,
   normalizeDesign,
   rejectStatusBarGenerate,
   applyStatusBarVariableEdits,
@@ -89,6 +91,12 @@ import {
   globalQuestEventPaths,
   displayBuckets,
 } from '../src/lib/statusBarThemes/shared.mjs';
+
+function decodeZbScript(html) {
+  var m = /data-zb-code="([^"]+)"/.exec(String(html || ''));
+  assert.ok(m, '缺少 data-zb-code');
+  return Buffer.from(m[1], 'base64').toString('utf8');
+}
 
 function themePreviewHtml(opts) {
   var castMode = (opts && opts.castMode) || 'single';
@@ -843,13 +851,16 @@ describe('statusBar wiring', function() {
     assert.match(fallback, /\{\{structureBlock\}\}/);
   });
 
-  it('注入片段保留 AI 生成的内联脚本', function() {
+  it('注入片段把 AI 内联脚本 Base64 后延迟执行', function() {
     var snippet = buildStatusBarSnippet({
       customCss: '.zb-custom-root{display:block}',
       customBodyHtml: '<div class="zb-custom-root"><script>window.__zbAi = 1;</script></div>',
       paths: [],
     });
-    assert.match(snippet, /<script>window\.__zbAi = 1;<\/script>/);
+    assert.doesNotMatch(snippet, /window\.__zbAi = 1/);
+    assert.match(snippet, /data-zb-code="[A-Za-z0-9+/=]+"/);
+    assert.equal(decodeZbScript(snippet), 'window.__zbAi = 1;');
+    assert.match(snippet, /data-zb-script-loader/);
   });
 
   it('注入时先提供 __zbStatus 再执行 AI 脚本', function() {
@@ -860,9 +871,37 @@ describe('statusBar wiring', function() {
     });
     var rx = buildStatusBarRegex({ snippetHtml: snip, mode: 'mvu' });
     var bridge = rx.replaceString.indexOf('window.__zbStatus=');
-    var ai = rx.replaceString.indexOf('window.__zbStatus.npcs()');
+    var loader = rx.replaceString.indexOf('data-zb-script-loader');
     assert.ok(bridge >= 0);
-    assert.ok(ai > bridge);
+    assert.ok(loader > bridge);
+    assert.equal(decodeZbScript(rx.replaceString), 'window.__zbStatus.npcs();');
+  });
+
+  it('预览把脚本放到 root 之后，等 DOM 完整再执行', function() {
+    var code = 'window.__zbPreview = 1;';
+    var preview = buildPreviewHtml({
+      customBodyHtml: '<div id="zb-status-root"><script>' + code + '</script><div data-zb-path="角色.好感">40</div></div>',
+      paths: [{ path: '角色.好感', label: '好感', sample: '40' }],
+    });
+    assert.match(preview, /data-zb-code="[A-Za-z0-9+/=]+"/);
+    assert.ok(preview.indexOf('data-zb-script-loader') > preview.lastIndexOf('</div>'));
+    assert.equal(decodeZbScript(preview), code);
+  });
+
+  it('脚本源码中的 HTML 实体不会被 srcdoc 提前解码', function() {
+    var code = 'var s = "&#39;";';
+    var snippet = buildStatusBarSnippet({
+      customBodyHtml: '<div><script>' + code + '</script></div>',
+      paths: [],
+    });
+    assert.doesNotMatch(snippet, /&#39;/);
+    assert.equal(decodeZbScript(snippet), code);
+  });
+
+  it('markup 变换不修改脚本源码', function() {
+    var script = '<script>var html = "<div data-zb-path=\\"角色.好感\\"></div>";</script>';
+    assert.equal(keepMarkupPaths(script, []), script);
+    assert.equal(fillStatusMarkup(script, {}), script);
   });
 
   it('预览 iframe 允许内联脚本且不同源', function() {

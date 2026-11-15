@@ -78,6 +78,8 @@
 | `panels/adultViewModel.mjs` | 纯函数视图快照（列表/框架/目标/添加目录） |
 | `components/adultConfig/*.vue` | 世界与限定 Vue 视图 |
 
+- 状态栏自定义排版的内联 `<script>` 由 `statusBarBuild.mjs` 统一 Base64 占位，并在 `#zb-status-root` 之后由 loader 解码执行；预览/注入不依赖脚本内 HTML 实体转义。
+
 ## UI
 
 - 角色卡管理、列表底栏：遵循 [`../ui/design-system.md`](../ui/design-system.md)（`btn-inline`、封面叠字、角标）

@@ -449,7 +449,8 @@ export function initStatusBarPanel(ctx) {
     lines.push('- 未勾选主角时不要生成主角块。');
     lines.push('- 交互可自行选择：纯 CSS（radio/details）或内联 <script> 实现 tab/折叠均可。');
     lines.push('- 内联 script 必须包在 IIFE 内，只操作 #zb-status-root 内部 DOM；禁止外部 CDN、外部请求、parent/top、localStorage、eval。');
-    lines.push('- 不要生成 <script src=...>；CSS 类名用 zb- 前缀。');
+    lines.push('- script 按普通 JS 写，不要为 srcdoc 手写 HTML 实体；构建器会统一编码并在 DOM 后执行。');
+    lines.push('- 不要写裸 </script> 字符串，需要时写成 <\\/script>；不要生成 <script src=...>；CSS 类名用 zb- 前缀。');
     lines.push('- 只输出 JSON：{"css":"...","bodyHtml":"<div class=\\"zb-custom-root\\">...</div>"}。');
     return lines.join('\n');
   }
