@@ -45,6 +45,8 @@ const TOOL_MIN_ARGS = {
   generate_character_draft: {},
   generate_worldbook_skeleton: {},
   generate_worldbook_entry: { instruction: STOCK_WB },
+  apply_worldbook_draft: { draftId: 'draft_1' },
+  discard_worldbook_draft: { draftId: 'draft_1' },
   organize_worldbook: { apply: false },
   batch_fill_worldbook_keys: {},
   rewrite_worldbook_entry: { target: { index: 0 }, instruction: STOCK_WB },
@@ -364,6 +366,8 @@ function createFullMockBridge(seed) {
     generateCharacter: async function() { return { charName: '生成' }; },
     generateSkeleton: async function() { return { added: 1 }; },
     generateWorldbookEntry: async function() { return { added: 1 }; },
+    applyWorldbookDraft: async function(opts) { return { added: 1, draftId: opts.draftId }; },
+    discardWorldbookDraft: async function(opts) { return { discarded: true, draftId: opts.draftId }; },
     organizeWorldbook: async function(opts) { return { applied: opts.apply !== false }; },
     batchFillWorldbookKeys: async function() { return { updated: 1 }; },
     mutateWorldbookEntry: async function(opts) {

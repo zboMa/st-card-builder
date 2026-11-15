@@ -22,6 +22,7 @@ import {
 } from '../../worldbook/worldbookUi.mjs';
 import { fromAiJsonEntry, normalizeDraftEntry } from '../../worldbook/worldbookEntryBridge.mjs';
 import { buildGenerationPack, formatAdultModeLine, relationMentionWarning } from '../../assistant/generationContext.mjs';
+import { normalizeIntentBrief, briefToPrompt, splitContract, briefChecklist, checkEntries, entryTextLength, limitsForEntry } from '../../assistant/intentBrief.mjs';
 
 /** 世界书行估算高度（TanStack estimateSize + measure） */
 export var WB_VL_ROW_HEIGHT = 72;
@@ -464,9 +465,95 @@ export function createWorldbookShared(ctx) {
   // ============================================================
   //  AI 单条生成（供 UI 按钮 + 助手复用）
   // ============================================================
+  async function generatePersonSplit(customDirection, stepInfo, signal, contextOpts, brief) {
+    var title = String(brief.target.title || '该人物').replace(/^人物(基础|成人向)｜/, '') || '该人物';
+    var baseTitle = '人物基础｜' + title;
+    var nsfwTitle = '人物成人向｜' + title;
+    var baseBrief = Object.assign({}, brief, {
+      target: Object.assign({}, brief.target, { title: baseTitle }),
+      mustNot: (brief.mustNot || []).concat(['私密身体', '露骨性描写']),
+      split: { policy: 'single', maxChars: 0, maxParts: 1, parts: [] },
+    });
+    var nsfwBrief = Object.assign({}, brief, {
+      target: Object.assign({}, brief.target, { title: nsfwTitle }),
+      split: { policy: 'single', maxChars: 0, maxParts: 1, parts: [] },
+    });
+    var baseDirection = [
+      customDirection || '',
+      '【本次只写人物基础】只写身份、外貌、性格、关系、说话方式、行为边界；不写 NSFW_information、私密身体、成人向互动。',
+      '标题固定为「' + baseTitle + '」。',
+    ].filter(Boolean).join('\n\n');
+    var baseResult = await generateContextAwareWBEntry(baseDirection, stepInfo, signal, Object.assign({}, contextOpts, {
+      multi: false,
+      preview: true,
+      brief: baseBrief,
+      basePart: true,
+      skipPersonPairCheck: true,
+      includeCharData: true,
+      includeOtherEntries: true,
+    }));
+    var baseEntries = (baseResult && baseResult.entries) || [];
+    if (!baseEntries.length || (baseResult.intentCheck && !baseResult.intentCheck.pass)) {
+      return {
+        entries: baseEntries,
+        intentCheck: baseResult && baseResult.intentCheck,
+        split: brief.split,
+        needsReview: true,
+        linkWarnings: [],
+        linkWarning: '',
+      };
+    }
+    var baseEntry = baseEntries[0];
+    var nsfwDirection = [
+      customDirection || '',
+      '【本次只写人物成人向】只写 NSFW_information、Limits、Kinks、成人向互动与代价；不重复人物基础设定。',
+      '标题固定为「' + nsfwTitle + '」。',
+      '【人物基础参考】\n' + String(baseEntry.content || '').slice(0, 1200),
+    ].filter(Boolean).join('\n\n');
+    var nsfwResult = await generateContextAwareWBEntry(nsfwDirection, stepInfo, signal, Object.assign({}, contextOpts, {
+      multi: false,
+      preview: true,
+      brief: nsfwBrief,
+      skipPersonPairCheck: true,
+      includeCharData: false,
+      includeOtherEntries: true,
+    }));
+    var entries = baseEntries.concat((nsfwResult && nsfwResult.entries) || []);
+    var finalCheck = checkEntries(entries, brief, { adultOn: true });
+    var result = {
+      entries: entries,
+      intentCheck: finalCheck,
+      split: brief.split,
+      linkWarnings: [],
+      linkWarning: '',
+    };
+    if (!finalCheck.pass) {
+      result.needsReview = true;
+      return result;
+    }
+    if (contextOpts.preview) return result;
+    entries.forEach(function(entry) {
+      var warning = relationMentionWarning(entry.content, ctx.state.worldbookEntries);
+      if (warning) result.linkWarnings.push(warning);
+      ctx.state.worldbookEntries.push(entry);
+    });
+    result.linkWarning = result.linkWarnings[0] || '';
+    return result;
+  }
+
   async function generateContextAwareWBEntry(customDirection, stepInfo, signal, contextOpts) {
     if (!stepInfo) stepInfo = '';
     contextOpts = contextOpts || {};
+    var multi = !!contextOpts.multi;
+    var preview = !!contextOpts.preview;
+    var basePart = !!contextOpts.basePart;
+    var adultOn = !!(ctx.state.nsfwEnabled || ctx.state.ntlEnabled);
+    var brief = contextOpts.brief
+      ? normalizeIntentBrief(contextOpts.brief, { adultOn: adultOn, instruction: customDirection })
+      : (multi ? normalizeIntentBrief(customDirection, { adultOn: adultOn }) : null);
+    if (multi && brief && brief.target.type === 'person' && adultOn && brief.split.policy === 'person_base_nsfw') {
+      return await generatePersonSplit(customDirection, stepInfo, signal, contextOpts, brief);
+    }
     var url = String(ctx.$('apiUrl').value).replace(/\/$/, '') + '/chat/completions';
     var key = ctx.val('apiKey');
     var model = ctx.val('modelSelect');
@@ -497,26 +584,36 @@ export function createWorldbookShared(ctx) {
       worldviewHint: wvHint,
       adultHints: {
         gate: adultHints.gate || formatAdultModeLine(!!ctx.state.nsfwEnabled, !!ctx.state.ntlEnabled),
-        nsfw: buildNsfwFlavorHint(),
-        ntl: buildNtlHintForPrompt(),
-        canon: buildAdultCanonHint(),
-        vessel: adultHints.vessel || '',
+        nsfw: basePart ? '' : buildNsfwFlavorHint(),
+        ntl: basePart ? '' : buildNtlHintForPrompt(),
+        canon: basePart ? '' : buildAdultCanonHint(),
+        vessel: basePart ? '' : (adultHints.vessel || ''),
       },
       includeCharacter: includeChar,
       includeRelations: includeOthers,
       charDescCap: (wbIncludeCharData && wbIncludeCharData.checked) ? 2000 : 400,
     });
-    var sysPrompt = ctx.promptText('wbSingle', '') + stepInfo + '\n' + pack + presetBlock
+    var intentBlock = brief ? (briefToPrompt(brief) + '\n\n' + splitContract(brief)) : '';
+    var intentGuide = brief ? (ctx.promptText('wbIntentCheck', '') || '') : '';
+    var checkBlock = brief ? briefChecklist(brief) : '';
+    var sysPrompt = (intentBlock ? intentBlock + '\n\n' : '')
+      + ctx.promptText('wbSingle', '') + stepInfo + '\n' + pack + presetBlock
       + '\n【冲突处理】若「本次任务」与「世界观预设」冲突，以本次任务为准，已确认的 Limits 仍优先。'
       + searchInjection
-      + '\n【输出】：1个JSON对象 { "comment": "标题", "type": "worldview|location|faction|person|event|item|ability|other", "content": "按职责写完", "keys": ["触发词"], "strategy": "selective 或 constant" }。type 必填，人物用 person。标题用人名，不要加 [小说人物]。短事实保持短。已有的 <% %> 与 {{ }} 原样保留。';
-    var userPrompt = customDirection
-      ? '按【本次任务】生成仅仅 1 条，不要重复索引里已有条目，并写清和它们的关系。'
-      : '自由发挥一条，拒绝重复已有条目；有世界观预设则紧贴其语汇，并写清和已有人物、物品、地点的关系。';
+      + (intentGuide ? '\n' + intentGuide : '')
+      + (checkBlock ? '\n' + checkBlock : '')
+      + (multi
+        ? '\n【输出】：1个JSON对象 { "entries": [ { "comment": "标题", "type": "worldview|location|faction|person|event|item|ability|other", "content": "按职责写完", "keys": ["触发词"], "strategy": "selective 或 constant", "splitRole": "base|nsfw|topic" } ] }。按拆条规则输出 1–N 条；每条只讲一件事；人物在 AdultMode 开启时拆基础与成人向。不要用一条长文代替拆条。type 必填，人物用 person。标题用命名规则，不要加 [小说人物]。已有的 <% %> 与 {{ }} 原样保留。'
+        : '\n【输出】：1个JSON对象 { "comment": "标题", "type": "worldview|location|faction|person|event|item|ability|other", "content": "按职责写完", "keys": ["触发词"], "strategy": "selective 或 constant" }。type 必填，人物用 person。标题用人名，不要加 [小说人物]。短事实保持短。已有的 <% %> 与 {{ }} 原样保留。');
+    var userPrompt = multi
+      ? '按【本次任务】和拆条规则生成 1–N 条，一次返回 entries；不要重复索引里已有条目，并写清和它们的关系。'
+      : (customDirection
+        ? '按【本次任务】生成仅仅 1 条，不要重复索引里已有条目，并写清和它们的关系。'
+        : '自由发挥一条，拒绝重复已有条目；有世界观预设则紧贴其语汇，并写清和已有人物、物品、地点的关系。');
     var headers = { 'Content-Type': 'application/json' };
     if (key) headers['Authorization'] = 'Bearer ' + key;
     var aiResp = await ctx.fetchAIContent({
-      context: '世界书单条生成',
+      context: multi ? '世界书拆条生成' : '世界书单条生成',
       url: url,
       headers: headers,
       model: model,
@@ -525,16 +622,55 @@ export function createWorldbookShared(ctx) {
       httpErrorPrefix: '请求失败 HTTP ',
       signal: signal,
     });
-    var entry = ctx.extractJsonObj(aiResp.content, '世界书单条生成');
-    var linkWarning = relationMentionWarning(entry && entry.content, ctx.state.worldbookEntries);
-    ctx.state.worldbookEntries.push(fromAiJsonEntry(entry, getDefaultWBEntry()));
-    return { linkWarning: linkWarning || '' };
+    var rows = [];
+    if (multi) {
+      try {
+        var arr = ctx.extractJsonArray(aiResp.content, '世界书拆条生成');
+        if (Array.isArray(arr) && arr.length) rows = arr;
+      } catch (e) { /* fallback to object */ }
+      if (!rows.length) {
+        var obj = ctx.extractJsonObj(aiResp.content, '世界书拆条生成');
+        rows = Array.isArray(obj && obj.entries) ? obj.entries : [obj];
+      }
+    } else {
+      rows = [ctx.extractJsonObj(aiResp.content, multi ? '世界书拆条生成' : '世界书单条生成')];
+    }
+    rows = rows.filter(function(row) { return row && typeof row === 'object'; });
+    var entries = rows.map(function(row) { return fromAiJsonEntry(row, getDefaultWBEntry()); })
+      .filter(function(entry) { return entry && String(entry.content || '').trim(); });
+    var check = brief ? checkEntries(rows, brief, {
+      adultOn: adultOn,
+      skipPersonPair: !!contextOpts.skipPersonPairCheck,
+    }) : null;
+    var result = {
+      entries: entries,
+      intentCheck: check,
+      split: brief ? brief.split : null,
+      linkWarnings: [],
+      linkWarning: '',
+    };
+    if (check && !check.pass) {
+      result.needsReview = true;
+      return result;
+    }
+    if (preview) return result;
+    entries.forEach(function(entry) {
+      var warning = relationMentionWarning(entry.content, ctx.state.worldbookEntries);
+      if (warning) result.linkWarnings.push(warning);
+      ctx.state.worldbookEntries.push(entry);
+    });
+    result.linkWarning = result.linkWarnings[0] || '';
+    return result;
   }
 
   // ============================================================
   //  AI 重写 / 扩写
   // ============================================================
-  async function aiRewriteEntry(index, req, btn) {
+  async function aiRewriteEntry(index, req, btn, opts) {
+    opts = opts || {};
+    var brief = opts.brief
+      ? normalizeIntentBrief(opts.brief, { adultOn: !!(ctx.state.nsfwEnabled || ctx.state.ntlEnabled), instruction: req || '' })
+      : null;
     var url = String(ctx.$('apiUrl').value).replace(/\/$/, '') + '/chat/completions';
     var key = ctx.val('apiKey');
     var model = ctx.val('modelSelect');
@@ -581,13 +717,19 @@ export function createWorldbookShared(ctx) {
           includeCharacter: true,
           charDescCap: 400,
         });
-        var sys = ctx.promptText('wbRewrite', '') + '\n' + pack
+        var intentBlock = brief ? (briefToPrompt(brief) + '\n\n' + splitContract(brief)) : '';
+        var intentGuide = brief ? (ctx.promptText('wbIntentCheck', '') || '') : '';
+        var checkBlock = brief ? briefChecklist(brief) : '';
+        var sys = (intentBlock ? intentBlock + '\n\n' : '')
+          + ctx.promptText('wbRewrite', '') + '\n' + pack
           + '\n【原词条】: 标题: ' + entryExportComment(old) + ' | 策略: ' + old.strategy + ' | 触发词: ' + old.keys.join(',')
           + '\n内容: ' + old.content
           + (presetsStr ? '\n【文风】：\n' + presetsStr : '')
           + expandHint
           + '\n【冲突处理】若「本次任务」与「世界观预设」冲突，以本次任务为准，已确认的 Limits 仍优先。'
           + searchInjection
+          + (intentGuide ? '\n' + intentGuide : '')
+          + (checkBlock ? '\n' + checkBlock : '')
           + '\n【任务】：重写。输出JSON：{ "comment": "标题", "type": "worldview|location|faction|person|event|item|ability|other", "content": "按职责写完", "keys": ["触发词"], "strategy": "selective 或 constant", "position": ' + old.position + ' }。type 必填：原条目已有类型就沿用，没有则按这条是什么补上，人物用 person。标题用人名，不要加 [小说人物]。已有的 <% %> 与 {{ }} 原样保留。';
         var h = { 'Content-Type': 'application/json' };
         if (key) h['Authorization'] = 'Bearer ' + key;
@@ -603,6 +745,13 @@ export function createWorldbookShared(ctx) {
         });
         var ed = ctx.extractJsonObj(aiResp.content, '世界书重写/索引' + index);
         var merged = fromAiJsonEntry(ed, old);
+        if (brief) {
+          var limits = limitsForEntry(merged, brief);
+          var length = entryTextLength(merged);
+          if (length > limits.max) {
+            throw new Error('生成内容 ' + length + ' 字，超过单条上限 ' + limits.max + ' 字；请改用拆条生成');
+          }
+        }
         ctx.state.worldbookEntries[index] = merged;
         renderEntriesList();
         ctx.save();

@@ -11,6 +11,106 @@ import {
   feedbackFromKind,
 } from '../../ui/appMessage.mjs';
 
+export async function readOpenAIStream(response, onDelta) {
+  var reader = response.body.getReader();
+  var decoder = new TextDecoder();
+  var buffer = '';
+  var content = '';
+  var usage = null;
+  var finishReason = null;
+  var done = false;
+
+  function handlePayload(payload) {
+    if (!payload || payload === '[DONE]') {
+      if (payload === '[DONE]') done = true;
+      return;
+    }
+    var obj;
+    try { obj = JSON.parse(payload); } catch (e) { return; }
+    if (obj && obj.usage) usage = obj.usage;
+    var choice = obj && Array.isArray(obj.choices) ? (obj.choices[0] || {}) : {};
+    var delta = choice.delta && typeof choice.delta === 'object' ? choice.delta : {};
+    var piece = '';
+    if (typeof delta.content === 'string') piece = delta.content;
+    else if (choice.message && typeof choice.message.content === 'string') piece = choice.message.content;
+    if (piece) {
+      content += piece;
+      if (typeof onDelta === 'function') {
+        try { onDelta(piece); } catch (e) { /* ignore */ }
+      }
+    }
+    if (choice.finish_reason != null) finishReason = choice.finish_reason;
+  }
+
+  function handleBlock(block) {
+    String(block || '').split('\n').forEach(function(line) {
+      if (line.slice(0, 5) !== 'data:') return;
+      handlePayload(line.slice(5).trim());
+    });
+  }
+
+  while (!done) {
+    var step = await reader.read();
+    if (step.done) break;
+    buffer += decoder.decode(step.value, { stream: true });
+    buffer = buffer.replace(/\r\n/g, '\n');
+    var index;
+    while ((index = buffer.indexOf('\n\n')) >= 0) {
+      handleBlock(buffer.slice(0, index));
+      buffer = buffer.slice(index + 2);
+      if (done) break;
+    }
+  }
+  buffer += decoder.decode();
+  if (!done && buffer.trim()) handleBlock(buffer);
+  return {
+    content: content,
+    usage: usage,
+    finishReason: finishReason,
+    data: {
+      choices: [{ message: { content: content }, finish_reason: finishReason }],
+      usage: usage,
+    },
+  };
+}
+
+export function parseOpenAIStreamText(text, onDelta) {
+  var content = '';
+  var usage = null;
+  var finishReason = null;
+  String(text || '').replace(/\r\n/g, '\n').split('\n\n').forEach(function(block) {
+    block.split('\n').forEach(function(line) {
+      if (line.slice(0, 5) !== 'data:') return;
+      var payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') return;
+      var obj;
+      try { obj = JSON.parse(payload); } catch (e) { return; }
+      if (obj && obj.usage) usage = obj.usage;
+      var choice = obj && Array.isArray(obj.choices) ? (obj.choices[0] || {}) : {};
+      var delta = choice.delta && typeof choice.delta === 'object' ? choice.delta : {};
+      var piece = typeof delta.content === 'string'
+        ? delta.content
+        : (choice.message && typeof choice.message.content === 'string' ? choice.message.content : '');
+      if (piece) {
+        content += piece;
+        if (typeof onDelta === 'function') {
+          try { onDelta(piece); } catch (e) { /* ignore */ }
+        }
+      }
+      if (choice.finish_reason != null) finishReason = choice.finish_reason;
+    });
+  });
+  return {
+    content: content,
+    usage: usage,
+    finishReason: finishReason,
+    data: {
+      choices: [{ message: { content: content }, finish_reason: finishReason }],
+      usage: usage,
+    },
+  };
+}
+
 /**
  * 从各家 usage 中提取「prompt 前缀缓存命中」信息（仅读取，不做任何本地缓存）。
  * - DeepSeek: prompt_cache_hit_tokens / prompt_cache_miss_tokens
@@ -224,6 +324,7 @@ export function createCardBuilderContext(sm) {
     /** 完整 fetchAIContent（含 debug 日志、JSON 解析） */
     fetchAIContent: async function(options) {
       var opts = options || {};
+      var useStream = opts.stream !== false;
       var requestBody = {
         model: opts.model,
         messages: opts.messages || [],
@@ -232,29 +333,92 @@ export function createCardBuilderContext(sm) {
       if (opts.extraBody && typeof opts.extraBody === 'object') {
         Object.keys(opts.extraBody).forEach(function(key) { requestBody[key] = opts.extraBody[key]; });
       }
+      if (useStream) requestBody.stream = true;
+      else delete requestBody.stream;
       ctx.logAIDebug('request', {
         context: opts.context || 'unknown',
         url: opts.url,
         model: opts.model,
         temperature: opts.temperature,
+        stream: useStream,
         messages: requestBody.messages,
         hasAuth: !!(opts.headers && opts.headers.Authorization)
       });
-      var res = await fetch(opts.url, {
-        method: 'POST',
-        headers: opts.headers,
-        body: JSON.stringify(requestBody),
-        signal: opts.signal
-      });
+      var send = function() {
+        return fetch(opts.url, {
+          method: 'POST',
+          headers: opts.headers,
+          body: JSON.stringify(requestBody),
+          signal: opts.signal
+        });
+      };
+      var res = await send();
+      if (!res.ok && useStream && [400, 415, 422].indexOf(res.status) >= 0) {
+        useStream = false;
+        delete requestBody.stream;
+        res = await send();
+      }
       if (!res.ok) {
         ctx.logAIDebug('http_error', { context: opts.context || 'unknown', status: res.status, statusText: res.statusText });
         throw new Error((opts.httpErrorPrefix || '请求失败 HTTP ') + res.status);
+      }
+      var contentType = '';
+      try { contentType = String(res.headers && res.headers.get ? (res.headers.get('content-type') || '') : '').toLowerCase(); } catch (e) { /* ignore */ }
+      var streamed = null;
+      if (useStream && res.body && contentType.indexOf('application/json') < 0) {
+        try {
+          streamed = await readOpenAIStream(res);
+        } catch (err) {
+          ctx.logAIDebug('stream_read_failed', {
+            context: opts.context || 'unknown',
+            error: err && err.message ? err.message : String(err),
+          });
+          streamed = null;
+        }
+        if (streamed && streamed.content.trim()) {
+          var streamCache = promptCacheUsageSummary(streamed.usage);
+          if (streamCache.hit || streamCache.miss) {
+            window.__aiLastPromptCacheUsage__ = { hit: streamCache.hit, miss: streamCache.miss, ts: Date.now() };
+          }
+          ctx.logAIDebug('response', {
+            context: opts.context || 'unknown',
+            streamed: true,
+            contentPreview: ctx.safeDebugSlice(streamed.content),
+            usage: streamed.usage || null,
+            promptCache: streamCache,
+            finishReason: streamed.finishReason || null
+          });
+          return { data: streamed.data, content: streamed.content };
+        }
+        useStream = false;
+        delete requestBody.stream;
+        res = await send();
+        if (!res.ok) {
+          ctx.logAIDebug('http_error', { context: opts.context || 'unknown', status: res.status, statusText: res.statusText });
+          throw new Error((opts.httpErrorPrefix || '请求失败 HTTP ') + res.status);
+        }
       }
       var responseText = await res.text();
       var data;
       try {
         data = JSON.parse(responseText);
       } catch (err) {
+        if (responseText.indexOf('data:') >= 0) {
+          var parsed = parseOpenAIStreamText(responseText);
+          if (parsed.content.trim()) {
+            var fallbackCache = promptCacheUsageSummary(parsed.usage);
+            ctx.logAIDebug('response', {
+              context: opts.context || 'unknown',
+              streamed: true,
+              fallbackTextStream: true,
+              contentPreview: ctx.safeDebugSlice(parsed.content),
+              usage: parsed.usage || null,
+              promptCache: fallbackCache,
+              finishReason: parsed.finishReason || null
+            });
+            return { data: parsed.data, content: parsed.content };
+          }
+        }
         ctx.logAIDebug('api_json_parse_failed', {
           context: opts.context || 'unknown',
           error: err.message,

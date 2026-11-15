@@ -20,6 +20,22 @@ SoT 论述见 [`core-design-philosophy.md`](./core-design-philosophy.md) **§2.1
 
 `{{characterFieldHint}}` / `{{buildGuide}}` / 进度相关注入须与上表一致。
 
+## 作者层与成人向
+
+- `assistantAuthorLicense`（提示词配置 → AI 助手）只在 `AdultMode` / `NtlMode` 开启时注入长文生成调用的 system；ReAct 主循环只保留作者身份，不整段搬 `wave_plan` / `content` 等角色扮演预设结构。
+- 成人提示按字段过滤：`charDesc` / `creatorNotes` 只带 `gate`；开场白带 `gate + ntl + canon + vessel`；人物 / NSFW 世界书才用完整成人 hints。字段/条目自身边界优先，避免“AdultMode 必须写满”与 `charDesc` 契约冲突。
+- 写长文、开场白时可在 user 任务后加短 assistant prefill；JSON / 工具调用不加，避免破坏 ReAct 解析。
+
+## 世界书意图合同与拆条
+
+- `generate/rewrite/expand_worldbook_entry` 支持 `brief`：goal、target、must、mustNot、sourceQuotes、split；旧 `instruction` 继续兼容。
+- 单条长度与拆条规则集中在 `src/lib/assistant/intentBrief.mjs`：人物 AdultMode 开时固定「人物基础 + 人物成人向」；世界设定/地点/势力/事件按子主题拆；人物基础硬上限 2000 字、成人向 1800 字；其他条目硬上限：世界/地点/势力 2000、事件 2400、物品/能力 1600、常数 1200、其他 2000。
+- 人物在 AdultMode 开启时走两次短请求：先写「人物基础」，再用基础内容写「人物成人向」，合并后统一校验/应用，避免一次长响应触发 524。其他类型仍走一次拆条请求。
+- `fetchAIContent` 默认 `stream:true`，解析 OpenAI SSE 后增量拼接；400/415/422 或空流回退一次非流式。524 是 Cloudflare 源站超时，流式降低概率但不保证（首 token 仍可能超过约 100 秒）。
+- 生成器返回 `entries[]`；工具层先做确定性 `intentCheck`。硬失败不写入，返回 `needsReview + draftId`；软警告写入并回传 warnings。
+- `preview:true` 只生成草稿；`apply_worldbook_draft` 整组应用，人物基础/成人向必须同组；`discard_worldbook_draft` 丢弃。草稿按卡 ID 校验，TTL 30 分钟。
+- 短条目、改标题/触发词/策略直接 `create/update_worldbook_entry`；长条目才走生成器。`LONG_PROSE_CHARS=120` 仍作为直写红线。
+
 ## 全局助手（§6.5 · 须遵守）
 
 **不绑定侧栏 view**；**不**按 view 切 persona 或硬过滤工具。

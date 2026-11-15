@@ -367,11 +367,22 @@ export function createExecutorExecute(bridge, snaps, helpers) {
         maybeSnap();
         return ok(await bridge.generateSkeleton(a));
       case 'generate_worldbook_entry': {
-        if (!bridge.generateWorldbookEntry) return fail('单条世界书生成桥接未就绪');
+        if (!bridge.generateWorldbookEntry) return fail('世界书生成桥接未就绪');
         maybeSnap();
         return ok(await bridge.generateWorldbookEntry({
           direction: a.direction || a.instruction || '',
+          brief: a.brief || null,
+          preview: a.preview === true,
         }));
+      }
+      case 'apply_worldbook_draft': {
+        if (!bridge.applyWorldbookDraft) return fail('世界书草稿桥接未就绪');
+        maybeSnap();
+        return ok(await bridge.applyWorldbookDraft({ draftId: a.draftId, force: a.force === true }));
+      }
+      case 'discard_worldbook_draft': {
+        if (!bridge.discardWorldbookDraft) return fail('世界书草稿桥接未就绪');
+        return ok(await bridge.discardWorldbookDraft({ draftId: a.draftId }));
       }
       case 'organize_worldbook': {
         if (!bridge.organizeWorldbook) return fail('世界书整理桥接未就绪');
@@ -392,6 +403,7 @@ export function createExecutorExecute(bridge, snaps, helpers) {
             target: a.target != null ? a.target : { index: a.index, comment: a.comment, id: a.id, titleMatch: a.titleMatch },
             mode: mode,
             instruction: a.instruction || a.direction || '',
+            brief: a.brief || null,
           }));
         }
         // 回退旧 expandEntry

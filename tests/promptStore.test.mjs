@@ -53,6 +53,9 @@ describe('promptStore', function() {
     assert.match(DEFAULT_PROMPTS.assistantSystem, /内容描述体系|NSFW/);
     assert.match(DEFAULT_PROMPTS.assistantSystem, /characterFieldHint|角色字段名/);
     assert.match(DEFAULT_PROMPTS.assistantSystem, /creatorNotes|postHistoryInstructions/);
+    assert.match(DEFAULT_PROMPTS.assistantAuthorLicense, /不替作者做内容审查/);
+    assert.match(DEFAULT_PROMPTS.assistantAuthorLicense, /不淡出|不跳切/);
+    assert.match(DEFAULT_PROMPTS.assistantAuthorLicense, /成年/);
     var store = createPromptStore(memoryStorage());
     assert.ok(store.BLOCKS && store.BLOCKS.contentCanon);
   });
@@ -132,7 +135,7 @@ describe('promptStore', function() {
 
   it('侧栏相关默认提示词键齐全', function() {
     ['charGen', 'greetingGen', 'charTagsGen', 'wbSkeleton', 'novelExtract', 'novelMerge', 'wbAudit', 'mvuDesign', 'statusBarPaths', 'statusBarCharScan', 'statusBarMvuFill', 'statusBarLayoutShell', 'statusBarMvuDesign', 'statusBarCustomLayout', 'chatRpCore',
-      'assistantSystem', 'assistantReactHint', 'assistantChatFeedback', 'assistantCharField', 'assistantGreeting',
+      'assistantSystem', 'assistantAuthorLicense', 'assistantIntentBrief', 'assistantReactHint', 'assistantChatFeedback', 'assistantCharField', 'assistantGreeting', 'wbIntentCheck',
       'novelCharScan', 'novelCharExpand', 'novelWbExtract', 'novelWbExpand', 'novelStyleDistill',
       'novelAnalyzeSkeleton', 'novelEnrichEntity', 'novelAnalyzeRelations',
       'novelCharSetup', 'novelGreetingsGen', 'styleGuide', 'assistantNovelRagHint']

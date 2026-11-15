@@ -65,11 +65,13 @@ export const ASSISTANT_TOOLS = [
   // —— 生成（对接现有引擎/面板）——
   { name: 'generate_character_draft', title: '生成角色草稿', kind: 'generate', risk: 'confirm', summary: '已停用：长文请逐篇调用 expand_character_field 等', argsHint: '{ prompt? }' },
   { name: 'generate_worldbook_skeleton', title: '生成世界书骨架', kind: 'generate', risk: 'confirm', summary: '已停用：世界书正文请逐条 generate/expand/rewrite_worldbook_entry', argsHint: '{ count?, direction? }' },
-  { name: 'generate_worldbook_entry', title: '生成世界书条目', kind: 'generate', risk: 'confirm', summary: '单条世界书生成并写入；instruction 为本次生成提示', argsHint: '{ instruction }' },
+  { name: 'generate_worldbook_entry', title: '生成世界书条目', kind: 'generate', risk: 'confirm', summary: '生成并写入 1–N 条世界书；长条目按主题拆条，人物按基础/成人向拆条', argsHint: '{ instruction, brief?, preview? }' },
   { name: 'organize_worldbook', title: '整理世界书', kind: 'generate', risk: 'confirm', summary: '智能整理世界书参数（可预览后应用）', argsHint: '{ apply?: boolean }' },
   { name: 'batch_fill_worldbook_keys', title: '批量补触发词', kind: 'generate', risk: 'confirm', summary: '批量补全世界书触发词', argsHint: '{ onlyMissing?: boolean }' },
-  { name: 'rewrite_worldbook_entry', title: '重写世界书', kind: 'generate', risk: 'confirm', summary: '定向重写一条世界书；instruction 为本次生成提示', argsHint: '{ target, mode?, instruction }' },
-  { name: 'expand_worldbook_entry', title: '扩写世界书', kind: 'generate', risk: 'auto', summary: '定向扩写一条世界书；instruction 为本次生成提示', argsHint: '{ target, instruction }' },
+  { name: 'rewrite_worldbook_entry', title: '重写世界书', kind: 'generate', risk: 'confirm', summary: '定向重写一条世界书；instruction/brief 为本次生成提示', argsHint: '{ target, mode?, instruction, brief? }' },
+  { name: 'expand_worldbook_entry', title: '扩写世界书', kind: 'generate', risk: 'auto', summary: '定向扩写一条世界书；instruction/brief 为本次生成提示', argsHint: '{ target, instruction, brief? }' },
+  { name: 'apply_worldbook_draft', title: '应用世界书草稿', kind: 'write', risk: 'confirm', summary: '把 preview/needs_review 返回的草稿整组写入世界书', argsHint: '{ draftId, force? }' },
+  { name: 'discard_worldbook_draft', title: '丢弃世界书草稿', kind: 'write', risk: 'none', summary: '丢弃未应用的世界书草稿', argsHint: '{ draftId }' },
   { name: 'fix_from_lint', title: '应用修复补丁', kind: 'write', risk: 'confirm', summary: '根据 lint/审计生成并应用修复补丁包', argsHint: '{ apply?: boolean, maxOps? }' },
 
   // —— 导航 / 补丁 ——
@@ -148,7 +150,7 @@ export const ASSISTANT_PRESET_CHIPS = [
   {
     id: 'start_generate',
     label: '开始生成',
-    prompt: '配置若已就绪，先确认要写的一块。角色长文用 expand_character_field，开场白用 expand_greeting 或 rewrite_greeting，世界书用 generate_worldbook_entry 或 expand_worldbook_entry，每次只写一篇，instruction 写清这次的生成提示。不要用 generate_character_draft 或骨架工具一次写完。',
+    prompt: '配置若已就绪，先确认要写的一块。角色长文用 expand_character_field，开场白用 expand_greeting 或 rewrite_greeting，世界书用 generate_worldbook_entry 或 expand_worldbook_entry。一次生成可出 1–N 条，但每条只讲一个主题；人物按基础/成人向拆条，世界设定按子主题拆条。instruction/brief 写清本次生成提示。不要用 generate_character_draft 或骨架工具一次写完。',
     tool: 'expand_character_field',
   },
   {

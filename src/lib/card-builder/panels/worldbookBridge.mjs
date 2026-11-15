@@ -27,7 +27,46 @@ function runTracked(ctx, type, title, target, fn) {
 }
 
 export function attachWorldbookBridge(ctx, s, panel) {
+  var wbDrafts = new Map();
+  var wbDraftSeq = 0;
+
   function ui() { return worldbookStore.get(); }
+
+  function currentCardKey() {
+    try {
+      if (typeof ctx.getCurrentDraftId === 'function') return String(ctx.getCurrentDraftId() || '');
+    } catch (e) { /* ignore */ }
+    return String((ctx.state && ctx.state.draftId) || '');
+  }
+
+  function putDraft(entries, brief, intentCheck, split) {
+    var id = 'wbd_' + Date.now().toString(36) + '_' + (++wbDraftSeq);
+    wbDrafts.set(id, {
+      id: id,
+      cardId: currentCardKey(),
+      entries: entries.slice(),
+      brief: brief || null,
+      intentCheck: intentCheck || null,
+      split: split || null,
+      createdAt: Date.now(),
+    });
+    while (wbDrafts.size > 8) {
+      var oldest = wbDrafts.keys().next().value;
+      wbDrafts.delete(oldest);
+    }
+    return id;
+  }
+
+  function takeDraft(id) {
+    var draft = wbDrafts.get(String(id || ''));
+    if (!draft) throw new Error('草稿不存在或已过期');
+    if (Date.now() - draft.createdAt > 30 * 60 * 1000) {
+      wbDrafts.delete(draft.id);
+      throw new Error('草稿已过期，请重新生成');
+    }
+    if (draft.cardId !== currentCardKey()) throw new Error('当前卡已切换，草稿不可应用');
+    return draft;
+  }
 
   function publish() {
     var view = buildWorldbookView(ctx.state, ui());
@@ -301,23 +340,70 @@ export function attachWorldbookBridge(ctx, s, panel) {
       generateEntry: async function(opts) {
         opts = opts || {};
         var before = ctx.state.worldbookEntries.length;
-        await runTracked(ctx, 'wb_single', '助手·世界书单条生成', String(opts.direction || opts.instruction || '').slice(0, 40), async function(task) {
-          await s.generateContextAwareWBEntry(opts.direction || opts.instruction || '', '助手调用。', task.signal, {
+        var preview = !!opts.preview;
+        var result = await runTracked(ctx, 'wb_single', '助手·世界书拆条生成', String(opts.direction || opts.instruction || '').slice(0, 40), async function(task) {
+          return await s.generateContextAwareWBEntry(opts.direction || opts.instruction || '', '助手调用。', task.signal, {
             includeCharData: true, includeOtherEntries: true,
+            multi: true,
+            brief: opts.brief || null,
+            preview: preview,
           });
         });
+        if (result && (preview || result.needsReview)) {
+          var draftId = putDraft(result.entries || [], opts.brief || null, result.intentCheck || null, result.split || null);
+          return {
+            added: 0,
+            total: ctx.state.worldbookEntries.length,
+            entries: (result.entries || []).map(toAiJsonEntry),
+            entry: result.entries && result.entries[0] ? Object.assign({ contentLen: String(result.entries[0].content || '').length }, toAiJsonEntry(result.entries[0])) : null,
+            draftId: draftId,
+            needsReview: !!result.needsReview,
+            intentCheck: result.intentCheck || null,
+            split: result.split || null,
+            linkWarning: result.linkWarning || '',
+          };
+        }
         setWorldbookEntries((ctx.state.worldbookEntries || []).slice());
         publish();
         if (ctx.save) ctx.save();
-        var last = ctx.state.worldbookEntries[ctx.state.worldbookEntries.length - 1];
-        return { added: ctx.state.worldbookEntries.length - before, total: ctx.state.worldbookEntries.length, entry: last ? Object.assign({ contentLen: String(last.content || '').length }, toAiJsonEntry(last)) : null };
+        var entries = (result && result.entries) || [];
+        var last = entries[entries.length - 1] || ctx.state.worldbookEntries[ctx.state.worldbookEntries.length - 1];
+        return {
+          added: ctx.state.worldbookEntries.length - before,
+          total: ctx.state.worldbookEntries.length,
+          entries: entries.map(toAiJsonEntry),
+          entry: last ? Object.assign({ contentLen: String(last.content || '').length }, toAiJsonEntry(last)) : null,
+          intentCheck: (result && result.intentCheck) || null,
+          split: (result && result.split) || null,
+          linkWarning: (result && result.linkWarning) || '',
+        };
+      },
+      applyDraft: async function(opts) {
+        opts = opts || {};
+        var draft = takeDraft(opts.draftId);
+        if (draft.intentCheck && !draft.intentCheck.pass && opts.force !== true) {
+          throw new Error('草稿未通过意图核对；请重新生成，或显式 force 应用');
+        }
+        var entries = (draft.entries || []).map(function(entry) { return normalizeWBEntry(entry); });
+        if (!entries.length) throw new Error('草稿中没有可写入的条目');
+        entries.forEach(function(entry) { ctx.state.worldbookEntries.push(entry); });
+        setWorldbookEntries((ctx.state.worldbookEntries || []).slice());
+        if (ctx.save) ctx.save();
+        publish();
+        wbDrafts.delete(draft.id);
+        return { added: entries.length, total: ctx.state.worldbookEntries.length, entries: entries.map(toAiJsonEntry) };
+      },
+      discardDraft: async function(opts) {
+        var id = String((opts && opts.draftId) || '');
+        var existed = wbDrafts.delete(id);
+        return { discarded: existed };
       },
       mutateEntry: async function(opts) {
         opts = opts || {};
         var idx = typeof opts.index === 'number' ? opts.index : -1;
         if (idx < 0 || idx >= ctx.state.worldbookEntries.length) throw new Error('条目索引无效');
         var instruction = opts.instruction || opts.direction || '';
-        await s.aiRewriteEntry(idx, instruction, null);
+        await s.aiRewriteEntry(idx, instruction, null, { brief: opts.brief || null });
         setWorldbookEntries((ctx.state.worldbookEntries || []).slice());
         if (ctx.save) ctx.save();
         publish();
