@@ -2,12 +2,15 @@
  * 世界书面板纯函数视图快照。
  */
 import { getDefaultWBEntry, normalizeWBEntry } from '../state.mjs';
+import { countTokens, formatTokenCount } from '../../tokenStats.mjs';
+import { OUTLINE_TYPES, OUTLINE_TYPE_LABELS } from '../../worldbook/worldbookRegistry.mjs';
 import {
   entryExportComment,
   isSystemEntry,
   wbEntryFamily,
   wbEntryTitle,
   wbKindLabelForEntry,
+  wbOutlineTypeKey,
   wbTypeTagClass,
   wbTypeTagLabel,
 } from '../../worldbook/worldbookUi.mjs';
@@ -29,6 +32,12 @@ var STRATEGY_LABELS = {
   vectorized: '向量化',
 };
 
+export var WORLDBOOK_TYPE_OPTIONS = [{ value: '', label: '未分类' }].concat(
+  OUTLINE_TYPES.map(function(value) {
+    return { value: value, label: OUTLINE_TYPE_LABELS[value] || value };
+  }),
+);
+
 export function worldbookPositionLabel(position) {
   return POSITION_LABELS[Number(position)] || String(position);
 }
@@ -37,22 +46,29 @@ export function worldbookStrategyLabel(strategy) {
   return STRATEGY_LABELS[strategy || 'selective'] || String(strategy || '可选');
 }
 
-export function worldbookRow(entry, index) {
+export function worldbookRow(entry, index, total) {
   var normalized = normalizeWBEntry(entry);
   var title = wbEntryTitle(entry) || '(未命名)';
   var content = String(normalized.content || '');
   var preview = content.replace(/\s+/g, ' ').trim();
   if (preview.length > 80) preview = preview.slice(0, 80) + '…';
+  var tokens = countTokens(content);
+  var tokenText = formatTokenCount(tokens) + ' tok';
   var meta = '位置: ' + worldbookPositionLabel(normalized.position)
     + ' | 顺序: ' + normalized.order
     + ' | 深度: ' + normalized.depth
-    + ' | 概率: ' + normalized.prob + '%';
+    + ' | 概率: ' + normalized.prob + '%'
+    + ' | 正文 ' + tokenText;
   return {
     index: index,
     title: title,
     content: content,
     preview: preview,
     meta: meta,
+    tokens: tokens,
+    tokenText: tokenText,
+    canMoveUp: index > 0,
+    canMoveDown: typeof total === 'number' ? index < total - 1 : false,
     strategy: normalized.strategy,
     strategyLabel: worldbookStrategyLabel(normalized.strategy),
     strategyClass: normalized.strategy === 'constant'
@@ -73,11 +89,23 @@ function familyAllowed(entry, family) {
 
 export function buildWorldbookRows(entries, family) {
   var rows = [];
-  (entries || []).forEach(function(entry, index) {
+  var list = Array.isArray(entries) ? entries : [];
+  list.forEach(function(entry, index) {
     if (!familyAllowed(entry, family)) return;
-    rows.push(worldbookRow(entry, index));
+    rows.push(worldbookRow(entry, index, list.length));
   });
   return rows;
+}
+
+export function moveWorldbookEntry(entries, index, delta) {
+  var list = Array.isArray(entries) ? entries.slice() : [];
+  var target = index + delta;
+  if (!Number.isInteger(index) || !Number.isInteger(target)) return null;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length) return null;
+  var tmp = list[index];
+  list[index] = list[target];
+  list[target] = tmp;
+  return list;
 }
 
 function matchScope(entry, query, scopes) {
@@ -134,11 +162,12 @@ export function buildWorldbookEditor(entry, isNew) {
     job: String(e.job || ''),
     group: String(e.group || ''),
     reads: String(e.reads || ''),
+    type: wbOutlineTypeKey(entry || {}) || '',
+    typeOptions: WORLDBOOK_TYPE_OPTIONS,
     strategy: e.strategy || 'selective',
     position: String(e.position),
     role: String(e.role),
     depth: String(e.depth),
-    order: String(e.order),
     prob: String(e.prob),
   };
 }

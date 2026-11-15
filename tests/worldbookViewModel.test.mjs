@@ -4,9 +4,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  WORLDBOOK_TYPE_OPTIONS,
   buildWorldbookEditor,
   buildWorldbookSearch,
   buildWorldbookView,
+  moveWorldbookEntry,
   organizePreview,
   worldbookRow,
 } from '../src/lib/card-builder/panels/worldbookViewModel.mjs';
@@ -33,15 +35,20 @@ var entries = [
 ];
 
 describe('worldbookViewModel', function() {
-  it('行快照包含标题、策略、骨架/元信息', function() {
-    var row = worldbookRow(entries[0], 0);
+  it('行快照包含标题、策略、token、骨架/元信息', function() {
+    var row = worldbookRow(entries[0], 0, 2);
     assert.equal(row.index, 0);
     assert.equal(row.title, '剑');
     assert.equal(row.strategy, 'selective');
     assert.equal(row.strategyLabel, '可选');
     assert.equal(row.isSkeleton, true);
+    assert.ok(row.tokens > 0);
+    assert.match(row.tokenText, /tok$/);
     assert.match(row.meta, /位置: 角色定义之前/);
     assert.match(row.meta, /概率: 100%/);
+    assert.match(row.meta, /正文 .* tok/);
+    assert.equal(row.canMoveUp, false);
+    assert.equal(row.canMoveDown, true);
   });
 
   it('搜索按范围命中并返回 snippet/字段', function() {
@@ -62,13 +69,27 @@ describe('worldbookViewModel', function() {
     assert.match(view.searchCountText, /命中 1 条/);
   });
 
-  it('编辑字段保留系统标题只读与触发词', function() {
+  it('编辑字段保留系统标题只读、触发词与类型选项', function() {
     var editor = buildWorldbookEditor(entries[1], false);
     assert.equal(editor.titleReadOnly, true);
     assert.equal(editor.strategy, 'constant');
     var normal = buildWorldbookEditor(entries[0], false);
     assert.equal(normal.keys, '剑, 武器');
     assert.equal(normal.titleReadOnly, false);
+    assert.equal(normal.type, '');
+    assert.ok(normal.typeOptions.some(function(opt) { return opt.value === 'item'; }));
+    assert.ok(WORLDBOOK_TYPE_OPTIONS.some(function(opt) { return opt.value === ''; }));
+    assert.equal('order' in normal, false);
+    var typed = buildWorldbookEditor(Object.assign({}, entries[0], { outlineType: 'person', kind: 'outline_person' }), false);
+    assert.equal(typed.type, 'person');
+  });
+
+  it('上移/下移只交换数组顺序，越界返回 null', function() {
+    var moved = moveWorldbookEntry(entries, 0, 1);
+    assert.equal(moved[0], entries[1]);
+    assert.equal(moved[1], entries[0]);
+    assert.equal(moveWorldbookEntry(entries, 0, -1), null);
+    assert.equal(moveWorldbookEntry(entries, entries.length - 1, 1), null);
   });
 
   it('整理预览输出可读标签', function() {

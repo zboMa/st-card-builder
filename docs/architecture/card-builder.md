@@ -107,7 +107,7 @@
 | 区域 | 触发 |
 |---|---|
 | 角色设定 | 文本 `input` / 版本 `change` → `debouncedUpdateAndSave`；标签 → `saveCurrentDraft`；头像 → `saveDraft` |
-| 世界书 | 增删改 / AI 应用 → `ctx.save()`；删条目 → `ctx.flushSave()` |
+| 世界书 | 增删改 / AI 应用 / 类型修改 / 上移下移 → `ctx.save()`；删条目 → `ctx.flushSave()`；行显示正文 token，列表顺序只改数组顺序，`order` 数值不再手改 |
 | 开场白 | 主开场/备选/变量起点 `input` → `ctx.save()`；token 快照 200ms 防抖 |
 | 状态栏 | 勾选/预设/模块/额外要求/排版说明 → `ctx.save()`；样例楼层仅内存 |
 | MVU 变量卡 | 设计/图布局/单条变量 → ctx.save()；推断候选仅内存 |

@@ -1322,6 +1322,13 @@
   border-color: var(--color-accent-border);
   color: var(--color-text);
 }
+.ui-icon-btn:disabled,
+.entry-actions .entry-icon-btn:disabled,
+.entry-actions .novel-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
 .ui-icon-btn.is-danger,
 .entry-actions .entry-icon-btn.is-danger,
 .entry-actions .novel-icon-btn.is-danger {

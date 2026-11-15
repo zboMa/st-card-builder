@@ -6,12 +6,14 @@ import { patchWorldbook, patchWorldbookEditor, worldbookStore } from '../../stor
 import {
   buildWorldbookEditor,
   buildWorldbookView,
+  moveWorldbookEntry,
   organizePreview,
   worldbookSkipOrganize,
 } from './worldbookViewModel.mjs';
 import { getDefaultWBEntry, normalizeWBEntry, clampInt } from '../state.mjs';
 import { toAiJsonEntry } from '../../worldbook/worldbookEntryBridge.mjs';
-import { wbEntryTitle } from '../../worldbook/worldbookUi.mjs';
+import { isSystemEntry, wbEntryTitle } from '../../worldbook/worldbookUi.mjs';
+import { normalizeOutlineType, outlineKindFromType } from '../../worldbook/worldbookRegistry.mjs';
 import { countTokens, formatTokenCount } from '../../tokenStats.mjs';
 import { openWorldbookRelationGraphModal } from './wbRelationGraph.mjs';
 
@@ -124,7 +126,12 @@ export function attachWorldbookBridge(ctx, s, panel) {
       return false;
     }
     var existing = edit.isNew ? null : ctx.state.worldbookEntries[edit.index];
-    var next = normalizeWBEntry(Object.assign({}, existing || getDefaultWBEntry(), {
+    var type = normalizeOutlineType(editor.type);
+    var classification = { outlineType: type || '' };
+    if (!existing || !isSystemEntry(existing)) {
+      classification.kind = type ? outlineKindFromType(type) : 'user';
+    }
+    var next = normalizeWBEntry(Object.assign({}, existing || getDefaultWBEntry(), classification, {
       displayName: String(editor.displayName || '').trim(),
       content: String(editor.content || '').trim(),
       keys: splitKeys(editor.keys),
@@ -135,7 +142,6 @@ export function attachWorldbookBridge(ctx, s, panel) {
       position: clampInt(editor.position, 0, 0, 6),
       depth: clampInt(editor.depth, 4, 0, 999),
       role: clampInt(editor.role, 0, 0, 2),
-      order: clampInt(editor.order, 100, 0, 999),
       prob: clampInt(editor.prob, 100, 1, 100),
     }));
     var list = (ctx.state.worldbookEntries || []).slice();
@@ -143,6 +149,13 @@ export function attachWorldbookBridge(ctx, s, panel) {
     else list[edit.index] = next;
     saveEntries(list);
     closeModal();
+    return true;
+  }
+
+  function moveEntry(index, delta) {
+    var next = moveWorldbookEntry(ctx.state.worldbookEntries || [], index, delta);
+    if (!next) return false;
+    saveEntries(next);
     return true;
   }
 
@@ -320,6 +333,7 @@ export function attachWorldbookBridge(ctx, s, panel) {
       openEdit: function(index) { openEdit(index, false); },
       updateEditor: updateEditor,
       saveEditor: saveEditor,
+      moveEntry: moveEntry,
       deleteEntry: deleteEntry,
       rewrite: rewriteEntry,
       openAi: openAi,

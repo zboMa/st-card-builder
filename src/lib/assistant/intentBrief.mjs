@@ -3,16 +3,16 @@ var QUOTE_LIMIT = 5;
 var CHECK_LIMIT = 12;
 
 var ROLE_LIMITS = {
-  person_base: { min: 400, target: 900, max: 2000 },
-  person_nsfw: { min: 300, target: 800, max: 1800 },
-  worldview: { min: 200, target: 1400, max: 2000 },
-  location: { min: 200, target: 1600, max: 2000 },
-  faction: { min: 200, target: 1600, max: 2000 },
-  item: { min: 150, target: 1200, max: 1600 },
-  ability: { min: 150, target: 1200, max: 1600 },
-  event: { min: 300, target: 1800, max: 2400 },
-  constant: { min: 200, target: 1200, max: 1200 },
-  other: { min: 150, target: 1600, max: 2000 },
+  person_base: { min: 400, target: 1800 },
+  person_nsfw: { min: 300, target: 1600 },
+  worldview: { min: 200, target: 1400 },
+  location: { min: 200, target: 1600 },
+  faction: { min: 200, target: 1600 },
+  item: { min: 150, target: 1200 },
+  ability: { min: 150, target: 1200 },
+  event: { min: 300, target: 1800 },
+  constant: { min: 200, target: 1200 },
+  other: { min: 150, target: 1600 },
 };
 
 function text(value) {
@@ -195,7 +195,7 @@ export function limitsForEntry(entry, brief) {
     : type;
   var limits = ROLE_LIMITS[key] || ROLE_LIMITS.other;
   if (brief && brief.split && brief.split.maxChars) {
-    limits = { min: limits.min, target: limits.target, max: brief.split.maxChars };
+    limits = { min: limits.min, target: brief.split.maxChars };
   }
   return limits;
 }
@@ -230,23 +230,24 @@ export function splitContract(brief) {
   var split = brief.split || normalizeSplit(null, brief.target.type, false);
   var lines = ['【拆条与长度】', '- 一条只讲一件事；不要用一条长文塞进多个主题。'];
   if (brief.target.type === 'person' && split.policy === 'person_base_nsfw') {
+    var baseTarget = limitsForEntry({ type: 'person', splitRole: 'base' }, brief).target;
+    var nsfwTarget = limitsForEntry({ type: 'person', splitRole: 'nsfw' }, brief).target;
     lines.push('- 人物在 AdultMode 开启时拆成「人物基础」和「人物成人向」两条；未开启时只写基础条。');
-    lines.push('- 单条硬上限：基础 2000 字，成人向 1800 字；基础目标 900 字，成人向目标 800 字。');
+    lines.push('- 单条目标：基础 ' + baseTarget + ' 字，成人向 ' + nsfwTarget + ' 字；目标为软约束，超出只提示偏长。');
   } else if (brief.target.type === 'person') {
     var isNsfwPart = /成人向|NSFW|情欲/i.test(brief.target.title || '');
     lines.push(isNsfwPart
       ? '- 本次只写「人物成人向」一条：NSFW_information、Limits、Kinks、成人向互动与代价；不重复人物基础设定。'
       : '- 本次只写「人物基础」一条：身份、外貌、性格、关系、说话方式、行为边界；不写私密身体与成人向互动。');
-    lines.push(isNsfwPart ? '- 成人向单条硬上限 1800 字，目标 800 字。' : '- 人物基础单条硬上限 2000 字，目标 900 字。');
+    var personTarget = limitsForEntry({ type: 'person', splitRole: isNsfwPart ? 'nsfw' : 'base' }, brief).target;
+    lines.push('- 本次单条目标 ' + personTarget + ' 字；目标为软约束，超出只提示偏长。');
   } else if (split.policy === 'by_topic') {
+    var topicTarget = limitsForEntry({ type: brief.target.type }, brief).target;
     lines.push('- 世界设定/地点/势力/事件按主题拆条；每条只写一个子主题，标题写「主题｜子主题」。');
-    lines.push('- 单条目标 200–1800 字，硬上限 2000–2400 字；超过上限必须拆条。');
-  } else if (brief.target.type === 'item' || brief.target.type === 'ability') {
-    lines.push('- 单条目标 1200 字，硬上限 1600 字；超过上限必须拆条。');
-  } else if (brief.target.type === 'constant') {
-    lines.push('- 单条目标 1200 字，硬上限 1200 字；超过上限必须拆条。');
+    lines.push('- 单条目标约 ' + topicTarget + ' 字；目标为软约束，超出只提示偏长。');
   } else {
-    lines.push('- 单条目标 1600 字，硬上限 2000 字；超过上限必须拆条。');
+    var singleTarget = limitsForEntry({ type: brief.target.type }, brief).target;
+    lines.push('- 单条目标约 ' + singleTarget + ' 字；目标为软约束，超出只提示偏长。');
   }
   lines.push('- 最多 ' + split.maxParts + ' 条；拆分时标题写清本条目只负责什么，并填写 splitRole=base/nsfw/topic。');
   if (split.parts.length) {
@@ -269,7 +270,7 @@ export function briefChecklist(brief) {
   } else if ((brief.split && brief.split.policy) === 'by_topic') {
     lines.push('- 世界设定是否按子主题拆分，每条是否只有一个主题。');
   }
-  lines.push('- 是否超过各条硬上限；超过时必须拆条，不要删掉关键事实硬压。');
+  lines.push('- 是否接近目标长度；明显超出时优先精简，但不阻断写入。');
   return lines.join('\n');
 }
 
@@ -329,8 +330,7 @@ export function checkEntries(entries, brief, opts) {
 
     var limits = limitsForEntry(entry, brief);
     var len = entryTextLength(entry);
-    if (len > limits.max) hard.push((title || ('第 ' + (index + 1) + ' 条')) + ' 超长：' + len + ' > ' + limits.max);
-    if (len > limits.target) soft.push((title || ('第 ' + (index + 1) + ' 条')) + ' 偏长：' + len + ' > 建议 ' + limits.target);
+    if (len > limits.target) soft.push((title || ('第 ' + (index + 1) + ' 条')) + ' 偏长：' + len + ' > 目标 ' + limits.target);
     if (len && len < limits.min) soft.push((title || ('第 ' + (index + 1) + ' 条')) + ' 偏短：' + len + ' < ' + limits.min);
 
     if (brief && brief.target.type && brief.target.type !== 'other') {
@@ -370,8 +370,8 @@ export function checkEntries(entries, brief, opts) {
       if (check.kind === 'length') {
         list.forEach(function(e, i) {
           var n = entryTextLength(e);
-          if (check.min && n < check.min) hard.push('第 ' + (i + 1) + ' 条低于长度下限 ' + check.min);
-          if (check.max && n > check.max) hard.push('第 ' + (i + 1) + ' 条超过长度上限 ' + check.max);
+          if (check.min && n < check.min) soft.push('第 ' + (i + 1) + ' 条低于长度目标 ' + check.min);
+          if (check.max && n > check.max) soft.push('第 ' + (i + 1) + ' 条超过长度目标 ' + check.max);
         });
       }
     });

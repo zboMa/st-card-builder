@@ -29,7 +29,7 @@ SoT 论述见 [`core-design-philosophy.md`](./core-design-philosophy.md) **§2.1
 ## 世界书意图合同与拆条
 
 - `generate/rewrite/expand_worldbook_entry` 支持 `brief`：goal、target、must、mustNot、sourceQuotes、split；旧 `instruction` 继续兼容。
-- 单条长度与拆条规则集中在 `src/lib/assistant/intentBrief.mjs`：人物 AdultMode 开时固定「人物基础 + 人物成人向」；世界设定/地点/势力/事件按子主题拆；人物基础硬上限 2000 字、成人向 1800 字；其他条目硬上限：世界/地点/势力 2000、事件 2400、物品/能力 1600、常数 1200、其他 2000。
+- 单条长度与拆条规则集中在 `src/lib/assistant/intentBrief.mjs`：人物 AdultMode 开时固定「人物基础 + 人物成人向」；世界设定/地点/势力/事件按子主题拆；人物基础目标 1800 字、成人向目标 1600 字；其他条目目标：世界 1400、地点/势力 1600、事件 1800、物品/能力 1200、常数 1200、其他 1600。长度只作 `target` 软提示，超出不硬拒绝。
 - 人物在 AdultMode 开启时走两次短请求：先写「人物基础」，再用基础内容写「人物成人向」，合并后统一校验/应用，避免一次长响应触发 524。其他类型仍走一次拆条请求。
 - `fetchAIContent` 默认 `stream:true`，解析 OpenAI SSE 后增量拼接；400/415/422 或空流回退一次非流式。524 是 Cloudflare 源站超时，流式降低概率但不保证（首 token 仍可能超过约 100 秒）。
 - 生成器返回 `entries[]`；工具层先做确定性 `intentCheck`。硬失败不写入，返回 `needsReview + draftId`；软警告写入并回传 warnings。

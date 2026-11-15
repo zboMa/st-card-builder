@@ -861,7 +861,7 @@ describe('assistant prompts & UI wiring', function() {
     assert.match(DEFAULT_PROMPTS.assistantAuthorLicense, /AdultMode=true/);
     assert.match(DEFAULT_PROMPTS.assistantAuthorLicense, /作为 AI|免责声明/);
     assert.match(DEFAULT_PROMPTS.assistantIntentBrief, /brief|拆/);
-    assert.match(DEFAULT_PROMPTS.wbIntentCheck, /2000|1800|拆条/);
+    assert.match(DEFAULT_PROMPTS.wbIntentCheck, /目标|偏长/);
     var assistantBootSrc = readFileSync(join(root, 'src/lib/assistant/panelBoot.mjs'), 'utf8');
     assert.match(assistantBootSrc, /scopeAdultHints/);
     assert.match(assistantBootSrc, /adultAuthorPrefill/);

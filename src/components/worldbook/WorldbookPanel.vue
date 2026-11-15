@@ -169,6 +169,8 @@ onUnmounted(function () {
             <p class="entry-meta-line">{{ row.meta }}</p>
           </div>
           <div class="entry-actions">
+            <button class="entry-icon-btn" type="button" title="上移" aria-label="上移" :disabled="!row.canMoveUp" @click="api()?.moveEntry(row.index, -1)">↑</button>
+            <button class="entry-icon-btn" type="button" title="下移" aria-label="下移" :disabled="!row.canMoveDown" @click="api()?.moveEntry(row.index, 1)">↓</button>
             <button class="entry-icon-btn" type="button" data-wb-act="edit" :data-wb-index="row.index" title="编辑" aria-label="编辑" @click="onEdit(row.index)">✎</button>
             <button :class="['entry-icon-btn', { 'btn-ai-expand': row.isSkeleton }]" type="button" data-wb-act="ai" :data-wb-index="row.index" :title="row.isSkeleton ? 'AI 展开' : 'AI 重写'" :aria-label="row.isSkeleton ? 'AI 展开' : 'AI 重写'" @click="onRewrite(row.index)">✦</button>
             <button class="entry-icon-btn is-danger" type="button" data-wb-act="delete" :data-wb-index="row.index" title="删除" aria-label="删除" @click="onDelete(row.index)">×</button>
@@ -231,15 +233,17 @@ onUnmounted(function () {
                 <div class="form-group"><label>读取路径</label><input type="text" data-field="reads" placeholder="变量路径，可空" :value="ui.edit.editor.reads" @input="onEditorInput('reads', $event)" /></div>
               </div>
               <div class="grid-2">
+                <div class="form-group"><label>类型</label><select data-field="type" :value="ui.edit.editor.type" @change="onEditorInput('type', $event)"><option v-for="opt in ui.edit.editor.typeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option></select></div>
                 <div class="form-group"><label>触发策略</label><select data-field="strategy" :value="ui.edit.editor.strategy" @change="onEditorInput('strategy', $event)"><option value="constant">常驻</option><option value="selective">可选</option><option value="vectorized">向量化</option></select></div>
+              </div>
+              <div class="grid-2">
                 <div class="form-group"><label>插入位置</label><select data-field="position" :value="ui.edit.editor.position" @change="onEditorInput('position', $event)"><option value="0">0 — 角色定义之前</option><option value="1">1 — 角色定义之后</option><option value="2">2 — 示例消息之前</option><option value="3">3 — 示例消息之后</option><option value="4">4 — 按深度插入</option><option value="5">5 — 作者注释之前</option><option value="6">6 — 作者注释之后</option></select></div>
-              </div>
-              <div class="grid-3">
-                <div class="form-group"><label>深度</label><input type="number" data-field="depth" min="0" :value="ui.edit.editor.depth" @input="onEditorInput('depth', $event)" /></div>
                 <div class="form-group"><label>角色</label><select data-field="role" :value="ui.edit.editor.role" @change="onEditorInput('role', $event)"><option value="0">系统</option><option value="1">用户</option><option value="2">助手</option></select></div>
-                <div class="form-group"><label>顺序</label><input type="number" data-field="order" :value="ui.edit.editor.order" @input="onEditorInput('order', $event)" /></div>
               </div>
-              <div class="form-group"><label>概率 (%)</label><input type="number" data-field="prob" min="1" max="100" :value="ui.edit.editor.prob" @input="onEditorInput('prob', $event)" /></div>
+              <div class="grid-2">
+                <div class="form-group"><label>深度</label><input type="number" data-field="depth" min="0" :value="ui.edit.editor.depth" @input="onEditorInput('depth', $event)" /></div>
+                <div class="form-group"><label>概率 (%)</label><input type="number" data-field="prob" min="1" max="100" :value="ui.edit.editor.prob" @input="onEditorInput('prob', $event)" /></div>
+              </div>
             </div>
           </div>
           <div class="wb-modal-actions"><button type="button" class="btn wb-modal-cancel" data-wb-modal-close @click="closeModal">取消</button><button id="btnWbModalSave" class="btn btn-add wb-ai-action" type="button" @click="saveEditor">{{ ui.edit.isNew ? '保存新条目' : '保存修改' }}</button></div>

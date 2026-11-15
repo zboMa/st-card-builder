@@ -745,18 +745,20 @@ export function createWorldbookShared(ctx) {
         });
         var ed = ctx.extractJsonObj(aiResp.content, '世界书重写/索引' + index);
         var merged = fromAiJsonEntry(ed, old);
+        var lengthWarning = '';
         if (brief) {
           var limits = limitsForEntry(merged, brief);
           var length = entryTextLength(merged);
-          if (length > limits.max) {
-            throw new Error('生成内容 ' + length + ' 字，超过单条上限 ' + limits.max + ' 字；请改用拆条生成');
+          if (length > limits.target) {
+            lengthWarning = '内容偏长：' + length + ' 字，目标 ' + limits.target + ' 字；仍已写入，可手动精简。';
           }
         }
         ctx.state.worldbookEntries[index] = merged;
         renderEntriesList();
         ctx.save();
         var others = ctx.state.worldbookEntries.filter(function(_, i) { return i !== index; });
-        return relationMentionWarning(merged.content, others);
+        var mentionWarning = relationMentionWarning(merged.content, others);
+        return [lengthWarning, mentionWarning].filter(Boolean).join('；');
       });
       return { linkWarning: tracked || '' };
     } catch (err) {

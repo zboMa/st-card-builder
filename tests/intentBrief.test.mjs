@@ -14,16 +14,18 @@ function baseEntry(title, content, type = 'person') {
 }
 
 describe('intentBrief', function() {
-  it('人物默认拆基础与成人向，且上限翻倍', function() {
+  it('人物默认拆基础与成人向，且目标翻倍', function() {
     var brief = normalizeIntentBrief({
       goal: '写林这个人',
       target: { type: 'person', title: '林' },
     }, { adultOn: true });
     assert.equal(brief.split.policy, 'person_base_nsfw');
     assert.equal(brief.split.maxParts, 2);
-    assert.equal(limitsForEntry(baseEntry('人物基础｜林', 'x'), brief).max, 2000);
-    assert.equal(limitsForEntry(baseEntry('人物成人向｜林', 'x'), brief).max, 1800);
-    assert.match(splitContract(brief), /2000|1800/);
+    assert.equal(limitsForEntry(baseEntry('人物基础｜林', 'x'), brief).target, 1800);
+    assert.equal(limitsForEntry(baseEntry('人物成人向｜林', 'x'), brief).target, 1600);
+    assert.equal(limitsForEntry(baseEntry('人物基础｜林', 'x'), brief).max, undefined);
+    assert.equal(limitsForEntry(baseEntry('人物成人向｜林', 'x'), brief).max, undefined);
+    assert.match(splitContract(brief), /基础 1800 字，成人向 1600 字/);
   });
 
   it('人物成人向开启时必须同时有基础与成人向', function() {
@@ -51,28 +53,29 @@ describe('intentBrief', function() {
     assert.ok(result.hard.some(function(x) { return x.indexOf('不应生成成人向人物条') >= 0; }));
   });
 
-  it('非人物条目默认 2000 字硬上限，超限拒绝', function() {
+  it('非人物条目超过 target 只软提示，仍可写入', function() {
     var brief = normalizeIntentBrief({
       goal: '写魔法体系',
       target: { type: 'worldview', title: '魔法体系' },
     }, { adultOn: false });
-    var ok = checkEntries([baseEntry('世界设定｜魔法体系｜来源', 'x'.repeat(2000), 'worldview')], brief, { adultOn: false });
-    assert.equal(ok.pass, true);
-    var tooLong = checkEntries([baseEntry('世界设定｜魔法体系｜来源', 'x'.repeat(2001), 'worldview')], brief, { adultOn: false });
-    assert.equal(tooLong.pass, false);
-    assert.ok(tooLong.hard.some(function(x) { return x.indexOf('超长') >= 0; }));
+    var over = checkEntries([baseEntry('世界设定｜魔法体系｜来源', 'x'.repeat(2001), 'worldview')], brief, { adultOn: false });
+    assert.equal(over.pass, true);
+    assert.ok(over.soft.some(function(x) { return x.indexOf('偏长') >= 0; }));
   });
 
-  it('物品/能力 1600、事件 2400、常数 1200 硬上限', function() {
+  it('物品/事件/常数超过 target 只软提示', function() {
     var item = normalizeIntentBrief({ goal: '写物品', target: { type: 'item', title: '剑' } }, { adultOn: false });
     var event = normalizeIntentBrief({ goal: '写事件', target: { type: 'event', title: '战事' } }, { adultOn: false });
     var constant = normalizeIntentBrief({ goal: '写常数', target: { type: 'constant', title: '常数' } }, { adultOn: false });
-    assert.equal(checkEntries([baseEntry('物品｜剑', 'x'.repeat(1600), 'item')], item, {}).pass, true);
-    assert.equal(checkEntries([baseEntry('物品｜剑', 'x'.repeat(1601), 'item')], item, {}).pass, false);
-    assert.equal(checkEntries([baseEntry('事件｜战事', 'x'.repeat(2400), 'event')], event, {}).pass, true);
-    assert.equal(checkEntries([baseEntry('事件｜战事', 'x'.repeat(2401), 'event')], event, {}).pass, false);
-    assert.equal(checkEntries([baseEntry('常数', 'x'.repeat(1200), 'constant')], constant, {}).pass, true);
-    assert.equal(checkEntries([baseEntry('常数', 'x'.repeat(1201), 'constant')], constant, {}).pass, false);
+    var itemOver = checkEntries([baseEntry('物品｜剑', 'x'.repeat(1601), 'item')], item, {});
+    var eventOver = checkEntries([baseEntry('事件｜战事', 'x'.repeat(2401), 'event')], event, {});
+    var constantOver = checkEntries([baseEntry('常数', 'x'.repeat(1201), 'constant')], constant, {});
+    assert.equal(itemOver.pass, true);
+    assert.equal(eventOver.pass, true);
+    assert.equal(constantOver.pass, true);
+    assert.ok(itemOver.soft.some(function(x) { return x.indexOf('偏长') >= 0; }));
+    assert.ok(eventOver.soft.some(function(x) { return x.indexOf('偏长') >= 0; }));
+    assert.ok(constantOver.soft.some(function(x) { return x.indexOf('偏长') >= 0; }));
   });
 
   it('重复标题与排除项硬失败', function() {
@@ -121,7 +124,7 @@ describe('intentBrief', function() {
 
   it('拆条提示词与元数据已注册', function() {
     assert.match(DEFAULT_PROMPTS.assistantIntentBrief, /brief/);
-    assert.match(DEFAULT_PROMPTS.wbIntentCheck, /2000|1800/);
+    assert.match(DEFAULT_PROMPTS.wbIntentCheck, /目标|偏长/);
     assert.ok(PROMPT_META.some(function(m) { return m.id === 'assistantIntentBrief'; }));
     assert.ok(PROMPT_META.some(function(m) { return m.id === 'wbIntentCheck'; }));
   });
