@@ -1,14 +1,16 @@
 /**
  * 卡草稿唯一权威：IndexedDB `cardDraftsV1` + 内存缓存
  */
-import { idbGetJson, idbSetJson } from './idbStore.mjs';
+import { idbGetJson, idbSetJson, openIdbDatabase, IDB_STORE_JSON } from './idbStore.mjs';
 
 export var IDB_DRAFTS_KEY = 'cardDraftsV1';
 
 var cache = null;
 var hydrated = false;
-var persistChain = Promise.resolve();
+var writeQueue = Promise.resolve();
 var lastPersistError = null;
+var dirtyCards = new Map();
+var persistedCache = {};
 
 function emptyMap() {
   return {};
@@ -67,11 +69,15 @@ export async function hydrateDraftsStore() {
 
   if (fromIdb && typeof fromIdb === 'object' && !Array.isArray(fromIdb)) {
     cache = fromIdb;
+    persistedCache = snapshotMap(fromIdb);
+    dirtyCards.clear();
   } else if (Object.keys(pending).length) {
     // hydrate 前仅写了内存、IDB 尚无记录：落盘 pending
     cache = pending;
     try {
       await idbSetJson(IDB_DRAFTS_KEY, snapshotMap(cache));
+      persistedCache = snapshotMap(cache);
+      dirtyCards.clear();
     } catch (e) {
       lastPersistError = e;
     }
@@ -89,6 +95,12 @@ export async function hydrateDraftsStore() {
  */
 export function writeDraftsMapSync(drafts) {
   var snap = snapshotMap(drafts);
+  var changed = new Set(Object.keys(snap).concat(Object.keys(persistedCache || {})));
+  for (var cardId of changed) {
+    var before = persistedCache && persistedCache[cardId];
+    var after = snap[cardId];
+    if (JSON.stringify(before) !== JSON.stringify(after)) dirtyCards.set(cardId, after === undefined ? null : snapshotMap({ value: after }).value);
+  }
   cache = snap;
   lastPersistError = null;
 
@@ -101,22 +113,46 @@ export function writeDraftsMapSync(drafts) {
     return { ok: true, deferred: true };
   }
 
-  persistChain = persistChain.then(function() {
-    return idbSetJson(IDB_DRAFTS_KEY, snap).then(function() {
-      return true;
-    }).catch(function(err) {
-      lastPersistError = err;
-      throw err;
+  var prior = writeQueue;
+  var write = prior.then(async function() {
+    var local = snapshotMap(cache);
+    var db = await openIdbDatabase();
+    return new Promise(function(resolve, reject) {
+      var tx = db.transaction(IDB_STORE_JSON, 'readwrite');
+      var store = tx.objectStore(IDB_STORE_JSON);
+      var request = store.get(IDB_DRAFTS_KEY);
+      var latestWritten = null;
+      request.onsuccess = function() {
+        var latest = snapshotMap(asMap(request.result && request.result.data));
+        for (var [cardId, value] of dirtyCards) {
+          if (value === null) delete latest[cardId];
+          else latest[cardId] = value;
+        }
+        latestWritten = snapshotMap(latest);
+        store.put({ key: IDB_DRAFTS_KEY, data: latestWritten, updatedAt: Date.now() });
+      };
+      request.onerror = function() { reject(request.error || new Error('draft_read_failed')); };
+      tx.oncomplete = function() {
+        if (latestWritten) persistedCache = latestWritten;
+        for (var [cardId, value] of dirtyCards) {
+          var localValue = local[cardId];
+          if (JSON.stringify(localValue) === JSON.stringify(value)) dirtyCards.delete(cardId);
+        }
+        resolve(true);
+      };
+      tx.onerror = function() { reject(tx.error || new Error('draft_tx_failed')); };
+      tx.onabort = function() { reject(tx.error || new Error('draft_tx_aborted')); };
     });
   }).catch(function(err) {
     lastPersistError = err;
   });
+  writeQueue = write.catch(function(err) { lastPersistError = err; });
   return { ok: true };
 }
 
 /** 等待进行中的落盘（pagehide / flush） */
 export function flushDraftsPersist() {
-  return persistChain.then(function() {
+  return writeQueue.then(function() {
     if (lastPersistError) {
       var err = lastPersistError;
       lastPersistError = null;
@@ -130,10 +166,89 @@ export function getDraftsPersistError() {
   return lastPersistError;
 }
 
+/** Guarded draft + receipt write in one IDB transaction. */
+export function transactDraftMapAndReceipt(cardId, receiptKey, mutate) {
+  var id = String(cardId || '');
+  if (!id || typeof mutate !== 'function') return Promise.resolve({ ok: false, status: 'invalid' });
+  var prior = writeQueue;
+  var operation = prior.then(async function() {
+    if (!hasIdb()) {
+      var drafts = snapshotMap(getDraftsMapSync());
+      var result = mutate(drafts, null);
+      if (!result || result.ok === false) return result || { ok: false, status: 'rejected' };
+      cache = drafts;
+      return result;
+    }
+    var db = await openIdbDatabase();
+    return new Promise(function(resolve, reject) {
+      var tx = db.transaction(IDB_STORE_JSON, 'readwrite');
+      var store = tx.objectStore(IDB_STORE_JSON);
+      var draftReq = store.get(IDB_DRAFTS_KEY);
+      var receiptReq = receiptKey ? store.get(receiptKey) : null;
+      var drafts;
+      var receipt = null;
+      var outcome = null;
+      var transactionDraft = null;
+      var draftReady = false;
+      var receiptReady = !receiptReq;
+      function maybeRun() {
+        if (!draftReady || !receiptReady || outcome) return;
+        try {
+          drafts = asMap(draftReq.result && draftReq.result.data);
+          receipt = receiptReq && receiptReq.result ? receiptReq.result.data : null;
+          outcome = mutate(drafts, receipt);
+          if (!outcome || outcome.ok === false) { tx.abort(); return; }
+          transactionDraft = snapshotMap(drafts);
+          store.put({ key: IDB_DRAFTS_KEY, data: transactionDraft, updatedAt: Date.now() });
+          if (receiptKey && outcome.receipt) store.put({ key: receiptKey, data: outcome.receipt, updatedAt: Date.now() });
+        } catch (err) {
+          outcome = { ok: false, status: 'error', error: err.message };
+          tx.abort();
+        }
+      }
+      draftReq.onsuccess = function() { draftReady = true; maybeRun(); };
+      draftReq.onerror = function() { reject(draftReq.error || new Error('draft_read_failed')); };
+      if (receiptReq) {
+        receiptReq.onsuccess = function() { receiptReady = true; maybeRun(); };
+        receiptReq.onerror = function() { reject(receiptReq.error || new Error('receipt_read_failed')); };
+      }
+      tx.oncomplete = function() {
+        var latestCache = snapshotMap(cache);
+        var transactionCard = transactionDraft && transactionDraft[id];
+        if (transactionCard) {
+          latestCache[id] = transactionCard;
+          dirtyCards.set(id, snapshotMap({ value: transactionCard }).value);
+        }
+        cache = latestCache;
+        var persistedNow = snapshotMap(persistedCache);
+        persistedNow[id] = transactionCard;
+        persistedCache = persistedNow;
+        resolve(Object.assign({ ok: true }, outcome || {}));
+      };
+      tx.onerror = function() { reject(tx.error || new Error('draft_tx_failed')); };
+      tx.onabort = function() {
+        if (outcome && outcome.ok === false) resolve(outcome);
+        else reject(tx.error || new Error('draft_tx_aborted'));
+      };
+    });
+  });
+  writeQueue = operation.catch(function(err) { lastPersistError = err; });
+  return operation;
+}
+
+export function getAssistantCardChangeReceipt(cardId, patchId) {
+  var key = 'assistantCardChangeReceipt:' + String(cardId || '') + ':' + String(patchId || '');
+  if (!cardId || !patchId) return Promise.resolve(null);
+  if (!hasIdb()) return Promise.resolve(null);
+  return idbGetJson(key);
+}
+
 /** 测试用：重置内存态 */
 export function resetDraftsStoreForTests() {
   cache = null;
+  persistedCache = {};
   hydrated = false;
-  persistChain = Promise.resolve();
+  dirtyCards = new Map();
+  writeQueue = Promise.resolve();
   lastPersistError = null;
 }

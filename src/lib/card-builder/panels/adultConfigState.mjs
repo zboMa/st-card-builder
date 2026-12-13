@@ -7,12 +7,10 @@ import {
   CORRUPTION_PRESETS,
   DEFAULT_CORRUPTION_PRESET,
   resolveStageNames,
-  pickCorruptionTargets,
 } from '../../corruptionProgress.mjs';
 import {
   AFFECTION_PRESETS,
   resolveAffectionStageNames,
-  pickAffectionTargets,
 } from '../../affectionProgress.mjs';
 import {
   setAdultNsfwEnabled,
@@ -37,8 +35,8 @@ export function attachAdultConfigState(ctx, s, panel) {
   function finish(opts) {
     opts = opts || {};
     if (!opts.skipSave) {
-      ctx.save();
       if (typeof window.__persistAiConfig__ === 'function') window.__persistAiConfig__();
+      ctx.save();
     }
     if (!opts.silentEvent) {
       window.dispatchEvent(new CustomEvent('nsfw-config-changed', {
@@ -65,37 +63,6 @@ export function attachAdultConfigState(ctx, s, panel) {
     return s.ensureNtlItemsOnState().map(function (it) {
       return { id: it.id, note: it.note || '' };
     });
-  }
-
-  function seedSelections() {
-    var changed = false;
-    if (ctx.state.nsfwEnabled && ctx.state.corruptionEnabled
-      && (!Array.isArray(ctx.state.corruptionSelectedNames) || !ctx.state.corruptionSelectedNames.length)) {
-      var femaleOnly = ctx.state.corruptionDefaultFemaleOnly !== false;
-      var picks = pickCorruptionTargets(panel.collectCorruptionCandidates(), {
-        defaultFemaleOnly: femaleOnly,
-        selectedNames: [],
-        includeUnknown: !femaleOnly,
-      });
-      if (femaleOnly) {
-        picks.forEach(function (p) { if (p.unknown && !p.male) p.selected = true; });
-      }
-      var names = picks.filter(function (p) { return p.selected; }).map(function (p) { return p.name; });
-      if (names.length) {
-        setAdultCorruption({ corruptionSelectedNames: names });
-        changed = true;
-      }
-    }
-    if (ctx.state.nsfwEnabled && ctx.state.affectionEnabled
-      && (!Array.isArray(ctx.state.affectionSelectedNames) || !ctx.state.affectionSelectedNames.length)) {
-      var aff = pickAffectionTargets(panel.collectAffectionCandidates());
-      var affNames = aff.filter(function (p) { return p.selected; }).map(function (p) { return p.name; });
-      if (affNames.length) {
-        setAdultAffection({ affectionSelectedNames: affNames });
-        changed = true;
-      }
-    }
-    if (changed) finish({});
   }
 
   function refreshWorldframe() {
@@ -280,9 +247,6 @@ export function attachAdultConfigState(ctx, s, panel) {
     },
 
     /* ---- 生成目标勾选 ---- */
-    initSelections: function () {
-      seedSelections();
-    },
     setCorruptionSelected: function (names) {
       setAdultCorruption({ corruptionSelectedNames: Array.isArray(names) ? names.slice() : [] });
       finish({});

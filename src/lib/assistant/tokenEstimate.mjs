@@ -52,6 +52,12 @@ export function formatAssistantContextLabel(total) {
  */
 export function formatAssistantContextTitle(breakdown) {
   var b = breakdown || {};
+  if (b.remaining != null) return [
+    '输入预算 ' + b.budget + ' tokens，剩余 ' + b.remaining,
+    '系统提示 ' + b.system + ' · 工具定义 ' + b.tools,
+    '对话与引用 ' + b.history + ' · 工具结果 ' + b.results,
+    b.reduced ? '本次使用精简上下文' : '',
+  ].filter(Boolean).join('\n');
   var level = b.level || compressionLevelForTotal(b.total || 0);
   var levelZh = level === 'hard' ? '激进压缩' : (level === 'soft' ? '启动压缩' : '未压缩');
   return [

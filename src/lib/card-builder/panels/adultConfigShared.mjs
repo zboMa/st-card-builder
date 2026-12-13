@@ -1,3 +1,4 @@
+import {limitFlavorSelection} from '../../adult/catalogGuide.mjs';
 import {
   CORRUPTION_PRESETS,
   CORRUPTION_ARC_BRIEFS,
@@ -101,7 +102,7 @@ export function createAdultConfigShared(ctx) {
     if (!out.length && legacy && (!data || !data.ids || data.ids.indexOf(legacy) >= 0)) {
       out.push({ id: String(legacy), note: '' });
     }
-    return out.slice(0, maxFlavorItems());
+    return limitFlavorSelection(out, data?.presets || {}, maxFlavorItems());
   }
 
   function normalizeExpressionItemsByKind(raw, kind) {

@@ -963,3 +963,51 @@
       max-width: 36%;
     }
   }
+
+  /* 单卡对话与引用交互，沿用壳层 tokens 与共享控件。 */
+  .assistant-panel__menu-wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+  .assistant-panel__menu {
+    position: absolute; z-index: 30; top: calc(100% + var(--space-1)); right: 0;
+    display: grid; min-width: 150px; padding: var(--space-1);
+    border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md);
+    background: var(--color-surface); box-shadow: var(--shadow-panel);
+  }
+  .assistant-panel__menu button {
+    min-height: 36px; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--color-text); text-align: left; cursor: pointer;
+  }
+  .assistant-panel__menu button:hover { background: var(--color-surface-inset); }
+  .assistant-panel__menu button:disabled { opacity: .55; cursor: not-allowed; }
+  .assistant-panel__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assistant-composer-references { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3) 0; }
+  .assistant-msg-references { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+  .assistant-stage__latest { position: absolute; z-index: 2; right: var(--space-3); bottom: 92px; }
+  .assistant-panel__messages { position: relative; }
+  .assistant-tool-group { margin: var(--space-2) 0; border-left: 2px solid var(--color-border-subtle); padding-left: var(--space-2); }
+  .assistant-tool-group__summary { display: flex; gap: var(--space-2); align-items: baseline; cursor: pointer; color: var(--color-text-secondary); }
+  .assistant-tool-group .assistant-tool-card { margin: var(--space-1) 0; }
+  .assistant-tool-card__error { margin: var(--space-2) 0 0; color: var(--color-danger); }
+  .assistant-preview { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--color-border-subtle); border-radius: var(--radius-md); background: var(--color-surface-inset); }
+  .assistant-preview.is-conflict { border-color: var(--color-warning); }
+  .assistant-preview.is-applied { border-color: var(--color-success); }
+  .assistant-preview.is-undone,.assistant-preview.is-discarded { opacity: .72; }
+  .assistant-preview__change { padding: var(--space-2) 0; border-top: 1px solid var(--color-border-subtle); }
+  .assistant-preview__target { display: block; margin-bottom: var(--space-1); color: var(--color-text-secondary); }
+  .assistant-preview__head,.assistant-preview__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .assistant-preview__head { justify-content: space-between; margin-bottom: var(--space-2); }
+  .assistant-preview__diff { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-2); margin: var(--space-2) 0; }
+  .assistant-preview__diff section { min-width: 0; }
+  .assistant-preview__diff h4 { margin: 0 0 var(--space-1); color: var(--color-text-secondary); font-size: .75rem; }
+  .assistant-preview__diff pre { max-height: 220px; overflow: auto; margin: 0; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .78rem; }
+  .assistant-preview__error { color: var(--color-danger); }
+  .assistant-library-overlay__dialog { display: flex; flex-direction: column; min-height: 0; }
+  .assistant-library-overlay__search,.assistant-library-overlay__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .assistant-library-overlay__search { padding: var(--space-3); }
+  .assistant-library-overlay__search input { flex: 1; min-width: 0; }
+  .assistant-library-overlay__list { overflow: auto; min-height: 0; padding: 0 var(--space-3) var(--space-3); }
+  .assistant-library-overlay__item { padding: var(--space-3) 0; border-top: 1px solid var(--color-border-subtle); }
+  .assistant-library-overlay__item p { margin: var(--space-1) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 600px) {
+    .assistant-preview__diff { grid-template-columns: 1fr; }
+    .assistant-stage__latest { bottom: 96px; }
+  }

@@ -36,6 +36,11 @@ import AiEngineModal from './AiEngineModal.astro';
         </select>
       </div>
     </div>
+    <div class="form-group">
+      <label for="assistantContextWindow">助手上下文窗口（tokens）</label>
+      <input type="number" id="assistantContextWindow" min="4096" max="2000000" step="1" placeholder="自动识别" aria-describedby="assistantWindowHint" />
+      <p class="ai-config-field-hint" id="assistantWindowHint">按接口和模型保存，留空恢复自动识别。</p>
+    </div>
     <div id="fetchModelsStatus" class="fetch-models-status" aria-live="polite"></div>
 
     <hr class="divider" />

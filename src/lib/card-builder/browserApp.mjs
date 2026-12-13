@@ -23,6 +23,7 @@ import { bootMainActionEngine } from '../actionEngine/bootMain.mjs';
 import { engineRefresh } from '../actionEngine/helpers.mjs';
 import { installTextPreviewGlobal } from '../textPreviewModal.mjs';
 import { installCardJourneyRefresh } from './cardJourneyBoot.mjs';
+import { stageAssistantCardChange, applyAssistantCardChange, undoAssistantCardChange, getAssistantCardChangeReceipt } from '../assistant/cardChanges.mjs';
 
 /**
  * 启动制卡主侧（须在 DOM 就绪后调用）
@@ -70,6 +71,28 @@ export function bootCardBuilder() {
 
   var bootAi = attachBootAiConfig(ctx);
   var loadAIConfig = bootAi.loadAIConfig;
+
+  window.__assistantCardChangeApi__ = {
+    stageAssistantCardChange: function(opts) {
+      opts = Object.assign({}, opts || {}, { state: opts?.projectedState || state });
+      var wb = window.__assistantWbAi__;
+      opts.previewWorldbook = opts.previewWorldbook || async function(input) {
+        if (!wb) throw new Error('世界书助手桥接未就绪');
+        var args = input.args || {};
+        var op = input.name;
+        if (op === 'rewrite_worldbook_entry' || op === 'expand_worldbook_entry') {
+          var result = await wb.previewMutation({ projectedState: input.state, entryId: args.entryId || args.id, instruction: [args.instruction || args.direction || '', input.assistantContext].filter(Boolean).join('\n\n'), brief: args.brief, mode: op === 'expand_worldbook_entry' ? 'expand' : 'rewrite', signal: input.signal });
+          return { entry: result.entry, linkWarning: result.linkWarning };
+        }
+        var result2 = await wb.generateEntry({ projectedState: input.state, direction: args.instruction || args.direction || '', brief: args.brief || null, preview: true, dryRun: true, signal: input.signal, assistantContext: input.assistantContext || '' });
+        return result2;
+      };
+      return stageAssistantCardChange(opts);
+    },
+    applyAssistantCardChange: function(change) { return applyAssistantCardChange(change, state); },
+    undoAssistantCardChange: function(change) { return undoAssistantCardChange(change, state); },
+    getReceipt: getAssistantCardChangeReceipt,
+  };
 
   window.__assistantCardApi__ = window.__assistantCardApi__ || {};
   window.__assistantCardApi__.exportCheck = function() {

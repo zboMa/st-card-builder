@@ -11,6 +11,7 @@ import {
   EROTIC_SPEECH_PRESETS,
 } from './expression/index.mjs';
 import { WORLDFRAMES, VESSEL_KIND_LABELS } from './vessels/index.mjs';
+import { speechExampleInstruction } from './expression/logic.mjs';
 import { getWorldviewPreset } from '../presets/worldviews/index.mjs';
 import {
   CORRUPTION_PRESETS,
@@ -49,6 +50,8 @@ export var CORRUPTION_NOTE_HEADER = '【恶堕配置摘要】';
 
 export var AFFECTION_NOTE_HEADER = '【亲密度配置摘要】';
 
+import {scopeInstruction,readSelectionNote,missingConditions} from './selectionScope.mjs';
+import {catalogGuide,flavorUsesSlot} from './catalogGuide.mjs';
 var HEADER_NOTE = '由制卡工具「世界与限定」自动生成；配置改动后请重新生成，勿直接手改。';
 
 function clean(s) {
@@ -152,13 +155,17 @@ function buildVesselBlock(cfg) {
 
 function buildExpressionBlock(title, items, map, opts) {
   var lines = header(title);
+  lines.push(scopeInstruction);
+  if (opts.kind === 'speech') lines.push(speechExampleInstruction);
+  const primary = items.find(it => flavorUsesSlot(map[it.id]));
   var groupLabels = (opts && opts.groupLabels) || null;
   items.forEach(function(it, idx) {
     var p = pick(map, it.id);
     if (!p) return;
-    var mark = opts && opts.primaryMark && idx === 0 ? opts.primaryMark : '';
+    var mark = opts && opts.primaryMark && it === primary ? opts.primaryMark : '';
     var groupLabel = groupLabels && groupLabels[p.group] ? groupLabels[p.group] : '';
-    lines.push((idx + 1) + '. ' + clean(p.label || it.id) + (mark ? '（' + mark + '）' : '') + (groupLabel ? '【' + groupLabel + '】' : ''));
+    lines.push((idx + 1) + '. ' + clean(catalogGuide(opts.kind, p).label || it.id) + (mark ? '（' + mark + '）' : '') + (groupLabel ? '【' + groupLabel + '】' : ''));
+    if (opts.kind === 'speech' && p.summary) lines.push('代表句：' + clean(p.summary));
     if (p.description) lines.push(clean(p.description));
     if (Array.isArray(p.mustCover) && p.mustCover.length) {
       lines.push('覆盖要点：' + p.mustCover.join(' / '));
@@ -173,7 +180,7 @@ function buildExpressionBlock(title, items, map, opts) {
 }
 
 function buildCorruptionConfigNote(cfg) {
-  if (!cfg.nsfwEnabled || !cfg.corruptionEnabled) return '';
+  if (!(cfg.nsfwEnabled ?? cfg.enabled) || !cfg.corruptionEnabled) return '';
   var preset = CORRUPTION_PRESETS[cfg.corruptionPreset]
     ? CORRUPTION_PRESETS[cfg.corruptionPreset]
     : CORRUPTION_PRESETS[DEFAULT_CORRUPTION_PRESET];
@@ -288,23 +295,23 @@ export function buildAdultSystemDigest(cfg) {
   var vesselText = buildVesselBlock(cfg);
   if (vesselText) out.push(block('载体框架', SYSTEM_DIGEST_ORDER.vessel, [vesselText]));
 
-  if (cfg.nsfwEnabled) {
+  if (cfg.nsfwEnabled ?? cfg.enabled) {
     var flavors = asItems(cfg.flavorItems);
     if (flavors.length) {
       out.push(block('NSFW口味', SYSTEM_DIGEST_ORDER.flavor, [
-        buildExpressionBlock('成人体系 · NSFW 口味', flavors, NSFW_FLAVOR_PRESETS, { primaryMark: '主调色盘' }),
+        buildExpressionBlock('成人体系 · NSFW 口味', flavors, NSFW_FLAVOR_PRESETS, { kind:'flavor', primaryMark: '主调色盘' }),
       ]));
     }
     var postures = asItems(cfg.postureItems);
     if (postures.length) {
       out.push(block('姿势语言', SYSTEM_DIGEST_ORDER.posture, [
-        buildExpressionBlock('成人体系 · 姿势语言', postures, EROTIC_POSTURE_PRESETS, {}),
+        buildExpressionBlock('成人体系 · 姿势语言', postures, EROTIC_POSTURE_PRESETS, {kind:'posture'}),
       ]));
     }
     var speeches = asItems(cfg.speechItems);
     if (speeches.length) {
       out.push(block('情趣话风', SYSTEM_DIGEST_ORDER.speech, [
-        buildExpressionBlock('成人体系 · 情趣话风', speeches, EROTIC_SPEECH_PRESETS, {}),
+        buildExpressionBlock('成人体系 · 情趣话风', speeches, EROTIC_SPEECH_PRESETS, {kind:'speech'}),
       ]));
     }
   }
@@ -313,7 +320,7 @@ export function buildAdultSystemDigest(cfg) {
     var ntlItems = asItems(cfg.ntlTabooItems);
     if (ntlItems.length) {
       out.push(block('NTL禁忌', SYSTEM_DIGEST_ORDER.ntl, [
-        buildExpressionBlock('成人体系 · NTL 禁忌', ntlItems, NTL_TABOO_TYPES, {}),
+        buildExpressionBlock('成人体系 · NTL 禁忌', ntlItems, NTL_TABOO_TYPES, {kind:'ntl'}),
       ]));
     }
   }
@@ -324,11 +331,31 @@ export function buildAdultSystemDigest(cfg) {
 /**
  * 是否有值得固化的成人体系配置（导出兜底判断）
  */
+export function digestChanges(entries, planned) {
+  const existing = (entries || []).filter(isAdultDigestEntry);
+  const bySlot = new Map(existing.map(entry => [entry.ownerSlot, entry]));
+  const changes = planned.map(entry => {
+    const previous = bySlot.get(entry.ownerSlot);
+    bySlot.delete(entry.ownerSlot);
+    return {slot:entry.ownerSlot,label:entryExportComment(entry),chars:entry.content.length,
+      status:!previous ? '新增' : previous.content === entry.content ? '一致' : '更新'};
+  });
+  for (const entry of bySlot.values()) changes.push({slot:entry.ownerSlot,label:entryExportComment(entry),chars:entry.content.length,status:'移除'});
+  return changes;
+}
+
+export function sceneDigestConfig(cfg, scene) {
+  const result = {...cfg};
+  for (const field of ['flavorItems','postureItems','speechItems','ntlTabooItems']) {
+    result[field] = asItems(cfg[field]).filter(it => !missingConditions(readSelectionNote(it.note).scope,scene).length);
+  }
+  return result;
+}
 export function hasMeaningfulSystemDigest(cfg) {
   cfg = cfg || {};
   if (Array.isArray(cfg.worldviewPresetItems) && cfg.worldviewPresetItems.length) return true;
   if (cfg.adultWorldframe && cfg.adultWorldframe !== 'generic') return true;
-  if (cfg.nsfwEnabled && (
+  if ((cfg.nsfwEnabled ?? cfg.enabled) && (
     (Array.isArray(cfg.flavorItems) && cfg.flavorItems.length)
     || (Array.isArray(cfg.postureItems) && cfg.postureItems.length)
     || (Array.isArray(cfg.speechItems) && cfg.speechItems.length)

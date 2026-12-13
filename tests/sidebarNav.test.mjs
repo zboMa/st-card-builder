@@ -209,8 +209,8 @@ describe('sidebar navigation contract', function() {
     assert.match(stSrc, /tags:\s*tags/);
     assert.match(stSrc, /tags:\s*tags\.slice\(\)/);
     const asst = readAssistantPanelSources(root);
-    assert.match(asst, /__getCharTags__/);
-    assert.match(asst, /__setCharTags__/);
+    assert.match(chSrc, /__getCharTags__/);
+    assert.match(chSrc, /__setCharTags__/);
   });
 
   it('世界书条目面板 flex 占满且列表内部滚动', function() {

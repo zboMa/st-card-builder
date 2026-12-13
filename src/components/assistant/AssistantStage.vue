@@ -1,20 +1,37 @@
 <script setup>
-import { nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useStore } from '@nanostores/vue';
-import { assistantStageStore } from '../../lib/store/assistantStore.mjs';
+import { assistantStore, assistantStageStore } from '../../lib/store/assistantStore.mjs';
 import { assistantMessageViewsStore } from '../../lib/store/assistantMessageStore.mjs';
 import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
 import AssistantMessage from './AssistantMessage.vue';
 import AssistantToolCard from './AssistantToolCard.vue';
+import AssistantToolGroup from './AssistantToolGroup.vue';
 import AssistantCompaction from './AssistantCompaction.vue';
+import AssistantWork from './AssistantWork.vue';
+import AssistantPreview from './AssistantPreview.vue';
 import AssistantPending from './AssistantPending.vue';
 import AssistantComposer from './AssistantComposer.vue';
 import AssistantModals from './AssistantModals.vue';
 
 const view = useStore(assistantStageStore);
+const panelView = useStore(assistantStore);
 const views = useStore(assistantMessageViewsStore);
 const messagesEl = ref(null);
+const showLatest = ref(false);
 let initialScroll = true;
+let loadingOlder = false;
+const groupedViews = computed(function () {
+  var out = [];
+  (views.value || []).forEach(function (item) {
+    var previous = out[out.length - 1];
+    var readTool = item.kind === 'tool' && item.tool && item.tool.readOnly && !item.tool.pendingConfirm;
+    if (readTool && previous && previous.kind === 'read-tools') previous.items.push(item);
+    else if (readTool) out.push({ kind: 'read-tools', id: 'read-' + item.id, items: [item] });
+    else out.push(item);
+  });
+  return out;
+});
 
 function scrollToBottom(force) {
   nextTick(function () {
@@ -25,10 +42,47 @@ function scrollToBottom(force) {
   });
 }
 
+function onScroll() {
+  var el = messagesEl.value;
+  if (!el) return;
+  showLatest.value = el.scrollHeight - el.scrollTop - el.clientHeight >= 160;
+}
+
+function onMessagesScroll() {
+  onScroll();
+  var el = messagesEl.value;
+  if (!el || loadingOlder || !panelView.value.historyHasMore || el.scrollTop > 48) return;
+  if (panelView.value.historyLoading) return;
+  loadingOlder = true;
+  var oldHeight = el.scrollHeight;
+  Promise.resolve(assistantApi.loadOlder()).finally(function () {
+    nextTick(function () {
+      if (messagesEl.value) messagesEl.value.scrollTop = messagesEl.value.scrollHeight - oldHeight;
+      loadingOlder = false;
+    });
+  });
+}
+
+function jumpLatest() {
+  showLatest.value = false;
+  scrollToBottom(true);
+}
+
+watch(function () { return panelView.value.historyJump && panelView.value.historyJump.nonce; }, function () {
+  var targetId = panelView.value.historyJump && panelView.value.historyJump.id;
+  if (!targetId) return;
+  nextTick(function () {
+    var target = messagesEl.value && messagesEl.value.querySelector('[data-message-id="' + String(targetId).replace(/"/g, '\\"') + '"]');
+    if (target) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+});
+
 watch(function () { return views.value; }, function () {
+  var el = messagesEl.value;
+  var nearBottom = el && el.scrollHeight - el.scrollTop - el.clientHeight < 160;
   var force = initialScroll && views.value.length > 0;
   if (force) initialScroll = false;
-  scrollToBottom(force);
+  if (nearBottom || force) scrollToBottom(force);
 }, { flush: 'post' });
 watch(function () { return view.value.pendingHint; }, function () { scrollToBottom(); }, { flush: 'post' });
 
@@ -40,10 +94,13 @@ onMounted(function () {
 
 <template>
   <div class="assistant-stage">
-    <div class="assistant-panel__messages" id="assistantMessages" ref="messagesEl" role="log" aria-live="polite">
-      <template v-for="(message, index) in views" :key="message.id || index">
-        <AssistantToolCard v-if="message.kind === 'tool'" :tool="message.tool" />
+    <AssistantWork :key="panelView.cardId" />
+    <div class="assistant-panel__messages" id="assistantMessages" ref="messagesEl" role="log" aria-live="polite" @scroll.passive="onMessagesScroll">
+      <template v-for="(message, index) in groupedViews" :key="message.id || index">
+        <AssistantToolGroup v-if="message.kind === 'read-tools'" :items="message.items" />
+        <AssistantToolCard v-else-if="message.kind === 'tool'" :tool="message.tool" :message-id="message.id" />
         <AssistantCompaction v-else-if="message.kind === 'compaction'" :text="message.text" />
+        <AssistantPreview v-else-if="message.kind === 'preview'" :preview="message.assistantChange || message.preview" :message-id="message.id" />
         <AssistantMessage
           v-else
           :message="message"
@@ -57,6 +114,7 @@ onMounted(function () {
         {{ view.pendingHint }}
       </div>
     </div>
+    <button v-if="showLatest" type="button" class="assistant-stage__latest btn-inline" @click="jumpLatest">回到最新</button>
     <AssistantPending v-if="view.pending" :pending="view.pending" :show-auto-apply="view.showAutoApplyButton" />
     <AssistantComposer />
     <AssistantModals />

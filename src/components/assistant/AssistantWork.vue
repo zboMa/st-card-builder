@@ -1,0 +1,134 @@
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { useStore } from '@nanostores/vue';
+import { assistantStore } from '../../lib/store/assistantStore.mjs';
+import { assistantMessagesStore } from '../../lib/store/assistantMessageStore.mjs';
+import { assistantApi as api } from '../../lib/assistant/assistantBridge.mjs';
+import { unfinished } from '../../lib/assistant/taskPlan.mjs';
+import { itemText } from '../../lib/assistant/taskDrafts.mjs';
+
+const view = useStore(assistantStore);
+const messages = useStore(assistantMessagesStore);
+const work = computed(() => view.value.work);
+const review = computed(() => view.value.review);
+const pending = computed(() => work.value?.steps.some(unfinished));
+const selected = ref([]);
+const version = ref('');
+const index = ref(0);
+const find = ref('');
+const replacement = ref('');
+const lock = ref('');
+const preferences = ref('');
+const run = api.workAction;
+const labels = { running: '进行中', waiting: '待确认', paused: '已暂停', pending: '待处理',
+  failed: '失败', review: '待审阅', done: '已完成', staged: '草稿', applying: '应用中', applied: '已应用',
+  undone: '已撤销', skipped: '已跳过', superseded: '历史版', discarded: '已放弃', conflict: '冲突' };
+const staged = computed(() => work.value?.outputs.filter(o => o.status === 'staged').map(o => o.id) || []);
+const change = id => messages.value.byId[id]?.assistantChange;
+const source = computed(() => change(version.value));
+const current = computed(() => staged.value.findLast(id => change(id)?.target === source.value?.target));
+const text = computed(() => itemText(source.value?.changes[index.value] || {}));
+
+watch(() => view.value.preferences, value => { preferences.value = value || ''; }, { immediate: true });
+watch(staged, ids => { selected.value = selected.value.filter(id => ids.includes(id)); });
+watch(() => work.value?.id, () => { version.value = ''; lock.value = ''; });
+watch(version, () => { index.value = 0; });
+watch(text, () => { find.value = ''; replacement.value = ''; });
+</script>
+
+<template>
+  <details class="work" v-if="view.cardId">
+    <summary>
+      <strong>{{ work ? '任务 ' + work.done + '/' + work.steps.length : '卡片检查与偏好' }}</strong>
+      <span v-if="work">{{ labels[work.status] }} · {{ staged.length }} 份草稿</span>
+      <span v-if="review?.issues.length" class="ui-meta">{{ review.issues.length }} 项待核对</span>
+    </summary>
+    <section v-if="work">
+      <strong>{{ work.title }}</strong>
+      <p v-if="work.error" role="status">{{ work.error }}</p>
+      <div class="actions">
+        <button v-if="work.status === 'running'" type="button" class="btn-inline" @click="run('pause')">本步后暂停</button>
+        <button v-else-if="pending && !view.busy" type="button" class="btn-inline" @click="run('resume')">继续未完成项</button>
+        <button type="button" class="btn-inline" @click="api.jumpToMessage(work.owner)">查看要求</button>
+      </div>
+      <div class="actions" v-for="(s, i) in work.steps" :key="i">
+        <span>{{ i + 1 }}. {{ s.label }} · {{ labels[s.state] || s.state }}</span>
+        <template v-if="!view.busy && unfinished(s)">
+          <button v-if="i" class="btn-inline" type="button" @click="run('first', { index: i })">先做</button>
+          <button class="btn-inline" type="button" @click="run('skip', { index: i })">跳过</button>
+        </template>
+        <button v-if="!view.busy && s.state === 'skipped'" class="btn-inline" type="button" @click="run('restoreStep', { index: i })">恢复</button>
+      </div>
+      <section v-if="work.outputs.length">
+        <strong>稿件与版本</strong>
+        <div v-for="o in work.outputs" :key="o.id" class="actions">
+          <label><input v-if="o.status === 'staged'" v-model="selected" type="checkbox" :value="o.id" />
+            {{ o.label }} · V{{ o.version }} · {{ labels[o.status] }}</label>
+          <button class="btn-inline" type="button" @click="api.jumpToMessage(o.id)">预览</button>
+          <button v-if="['staged','superseded'].includes(o.status)" class="btn-inline" type="button" @click="version = version === o.id ? '' : o.id">{{ o.status === 'staged' ? '改句' : '对比' }}</button>
+        </div>
+        <div v-if="staged.length && !view.busy" class="actions">
+          <button class="btn-inline" type="button" @click="selected = selected.length === staged.length ? [] : staged">{{ selected.length === staged.length ? '取消全选' : '全选草稿' }}</button>
+          <button v-if="selected.length" class="btn-inline" type="button" @click="run('apply', { ids: selected })">应用所选 {{ selected.length }} 份</button>
+        </div>
+        <section v-if="source && current && !view.busy">
+          <select v-if="source.changes.length > 1" v-model="index" aria-label="修改项">
+            <option v-for="(item,i) in source.changes" :key="i" :value="i">{{ item.target }}</option>
+          </select>
+          <strong>所选版本 · {{ source.changes[index]?.target }}</strong>
+          <pre>{{ text || '请在原预览查看结构化变更' }}</pre>
+          <template v-if="current !== version">
+            <strong>当前稿</strong>
+            <pre>{{ itemText(change(current).changes[index] || {}) }}</pre>
+            <button class="btn-inline" type="button" @click="run('revise', { id: version, restore: true })">以此版整份另存为新稿</button>
+          </template>
+          <template v-else-if="text">
+            <textarea v-model="find" rows="2" aria-label="原句" placeholder="粘贴只出现一次的原句"></textarea>
+            <textarea v-model="replacement" rows="2" aria-label="替换内容" placeholder="替换为（留空删除原句）"></textarea>
+            <button v-if="find" class="btn-inline" type="button" @click="run('revise', { id: version, index, find, replacement })">只改此处并保留旧稿</button>
+          </template>
+        </section>
+      </section>
+      <details>
+        <summary>锁定原句 · {{ work.locks.length }}</summary>
+        <p v-for="(line, i) in work.locks" :key="i">{{ line }}
+          <button class="btn-inline" type="button" @click="run('unlock', { index: i })">解除</button>
+        </p>
+        <textarea v-model="lock" maxlength="300" aria-label="锁定原句" placeholder="粘贴本任务中需要原样保留的句子"></textarea>
+        <button v-if="lock.trim()" type="button" class="btn-inline" @click="run('lock', { text: lock })">锁定</button>
+      </details>
+    </section>
+    <section>
+      <button class="btn-inline" type="button" @click="run('review')">检查卡面与当前草稿</button>
+      <template v-if="review">
+        <p class="ui-meta">{{ review.overview.name }} · 人物 {{ review.overview.people.length }} · 世界书 {{ review.overview.worldbook }} · 变量 {{ review.overview.variables }}</p>
+        <p v-if="!review.issues.length">基础检查未发现问题</p>
+        <p v-for="(issue, i) in review.issues" :key="i">{{ issue.text }} {{ issue.evidence }}
+          <button v-if="issue.target" class="btn-inline" type="button" @click="api.locateTarget(issue.target)">定位</button>
+        </p>
+        <details v-if="review.tests.length">
+          <summary>试聊建议 · {{ review.tests.length }}</summary>
+          <p v-for="test in review.tests" :key="test">{{ test }}</p>
+        </details>
+      </template>
+    </section>
+    <details>
+      <summary>本机跨卡偏好{{ view.preferences ? ' · 已启用' : '' }}</summary>
+      <p class="ui-meta">保存后，同一浏览器中所有卡的助手都会将这些偏好发给所用模型。清空并保存即可关闭。</p>
+      <textarea rows="3" v-model="preferences" maxlength="1200" aria-label="本机跨卡偏好" placeholder="例如，优先给样稿，保留我指定的原句"></textarea>
+      <button type="button" class="btn-inline" @click="run('preferences', { text: preferences })">保存偏好</button>
+    </details>
+  </details>
+</template>
+
+<style scoped>
+.work { flex: none; max-height: min(42vh, 360px); overflow: auto; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-sm, 0.875rem); }
+summary { cursor: pointer; }
+summary span { margin-left: var(--space-2); }
+section, details details { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; margin-block: var(--space-1); }
+.actions > :first-child { margin-right: auto; }
+pre, p { margin: var(--space-1) 0; white-space: pre-wrap; font: inherit; }
+pre { max-height: 9em; overflow: auto; background: var(--color-surface-inset); padding: var(--space-2); }
+textarea, select { display: block; width: 100%; margin-block: var(--space-1); }
+</style>

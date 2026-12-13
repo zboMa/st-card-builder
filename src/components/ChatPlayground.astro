@@ -29,6 +29,11 @@
         <button id="btnChatSelect" class="btn btn-sm btn-ghost btn-chat-ctrl" type="button">选段…</button>
         <button id="btnChatPromote" class="btn btn-sm btn-ghost btn-chat-ctrl" type="button">归档到 Story</button>
       </div>
+      <details>
+        <summary>成人配置情境复测</summary>
+        <label><input id="chatAdultScopeOn" type="checkbox"/>本次试聊按当前面板配置和指定情境筛选总纲</label>
+        {Object.entries({person:'在场人物',partner:'关系对象',opening:'开场',place:'地点',stage:'关系阶段'}).map(([key,label]) => <label>{label}<input class="ui-input" data-chat-adult-scope={key}/></label>)}
+      </details>
       <div class="chat-controls">
         <div class="chat-settings-bar">
           <div class="chat-setting-group">

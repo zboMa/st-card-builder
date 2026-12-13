@@ -200,6 +200,8 @@ describe('aiTaskCenter UI wiring', function() {
     assert.match(novelStyle, /已取消蒸馏/);
     const asst = readAssistantPanelSources(root);
     assert.match(asst, /assistant_react/);
-    assert.match(asst, /callChat\(messages,\s*0\.35,\s*reactSignal\)/);
+    assert.match(asst, /window\.__aiTaskCenter__/);
+    assert.match(asst, /cardAssistantRequest\(/);
+    assert.match(asst, /signal: turn\.signal/);
   });
 });

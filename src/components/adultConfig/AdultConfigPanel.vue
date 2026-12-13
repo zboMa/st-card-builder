@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useStore } from '@nanostores/vue';
 import { stateVersion, cardStore } from '../../lib/store/cardStore.mjs';
 import { adultUiStore } from '../../lib/store/adultStore.mjs';
 import { CORRUPTION_ARC_BRIEFS } from '../../lib/corruptionProgress.mjs';
+import {scopeFields,missingConditions} from '../../lib/adult/selectionScope.mjs';
 import AdultDashedList from './AdultDashedList.vue';
 import AdultSelect from './AdultSelect.vue';
 import AdultAddModal from './AdultAddModal.vue';
@@ -15,10 +16,25 @@ function api() {
 const version = useStore(stateVersion);
 const ui = useStore(adultUiStore);
 const wfKey = ref(0);
+const scene = ref({});
+const regenerateArchives = ref(false);
+const excluded = ref([]);
+const showPreview = ref(false);
+const changes = computed(() => {
+  version.value;
+  return showPreview.value ? api().digestPreview?.() || [] : [];
+});
+const sceneRows = computed(() => ['flavor','ntl','posture','speech'].flatMap(kind => {
+  if (kind === 'ntl' ? !st.value.ntlEnabled : !st.value.nsfwEnabled) return [];
+  return data.value.lists[kind].map(row => ({...row,reason:missingConditions(row.scope || {},scene.value).join('、')}));
+}));
+function archiveMode(kind) {
+  return st.value.cardBuilderExtensions?.['st-builder.archiveModes']?.[kind] || (st.value[kind+'SelectedNames']?.length ? 'selected' : 'general');
+}
 
 const st = computed(function () {
   version.value;
-  return cardStore.get() || {};
+  return { ...cardStore.get() };
 });
 
 const EMPTY = {
@@ -31,6 +47,13 @@ const EMPTY = {
 const data = computed(function () {
   version.value;
   return (api().buildView && api().buildView()) || EMPTY;
+});
+
+watch(() => st.value.draftId,() => {
+  scene.value = {};
+  showPreview.value = false;
+  regenerateArchives.value = false;
+  excluded.value = [];
 });
 
 const emptyText = {
@@ -104,9 +127,7 @@ function onNote(kind, idx, value) {
   api().setNote(kind, idx, value);
 }
 
-onMounted(function () {
-  if (api().initSelections) api().initSelections();
-});
+
 </script>
 
 <template>
@@ -176,7 +197,7 @@ onMounted(function () {
       <section v-if="st.nsfwEnabled" id="adultFlavorSection" class="adult-flavor-section" aria-labelledby="adultFlavorHeading">
         <div class="char-nsfw-flavor-line" style="margin-bottom:6px;">
           <span id="adultFlavorHeading" class="char-nsfw-sub">口味</span>
-          <span class="char-nsfw-subtitle">最多 5 个；首项为主调色盘</span>
+          <span class="char-nsfw-subtitle">主辅共 5 槽；题材与场景另选</span>
           <span id="adultNsfwFlavorCap" class="char-nsfw-subtitle">{{ data.lists.caps.flavor }}</span>
           <span class="adult-add-spacer"></span>
           <button type="button" class="btn btn-add adult-add-btn" data-adult-add="flavor" @click="api().openAddModal('flavor')">＋ 新增</button>
@@ -269,7 +290,7 @@ onMounted(function () {
             <input id="adultCorruptionEnabled" type="checkbox" :checked="!!st.corruptionEnabled" @change="onToggle('corruption', $event)" />
             <span>启用</span>
           </label>
-          <span class="char-nsfw-subtitle">总则 1 条 + 逐人分期档案；不勾选角色时生成「通用档案」，适用于所有/随机女角色</span>
+          <span class="char-nsfw-subtitle">总则 1 条 + 逐人分期档案；可指定人物或显式选择通用档案</span>
         </div>
         <div v-if="st.corruptionEnabled" id="adultCorruptionBody">
           <div class="char-nsfw-flavor-line" style="margin-bottom:6px;">
@@ -319,8 +340,13 @@ onMounted(function () {
             </div>
             <textarea id="adultCorruptionExtraNotes" rows="2" placeholder="可选：补完触发条件、关键人物、禁忌边界、阶段反差重点、口头禅或禁止事项……" :value="st.corruptionExtraNotes || ''" @change="v => api().setCorruptionExtra(v.target.value)"></textarea>
           </div>
-          <div class="char-nsfw-subtitle" style="margin-bottom:4px;">生成对象（来自世界书/小说人物；主角自动排除；男角色默认不勾；不勾选则生成「通用档案」适用于所有女角色）</div>
-          <div id="adultCorruptionTargets" class="char-corruption-targets">
+          <div class="char-nsfw-subtitle" style="margin-bottom:4px;">生成对象（来自世界书/小说人物；主角自动排除；指定人物模式须勾选人物）</div>
+          <label>档案范围
+            <select class="ui-select" data-adult-selection-write :value="archiveMode('corruption')" @change="api().setArchiveMode('corruption',$event.target.value)">
+              <option value="none">不生成</option><option value="selected">指定人物</option><option value="general">通用档案</option>
+            </select>
+          </label>
+          <div v-if="archiveMode('corruption') === 'selected'" id="adultCorruptionTargets" class="char-corruption-targets">
             <span v-if="!data.corruptionTargets.length" class="char-nsfw-subtitle">暂无可选人物（来自世界书角色/小说人物；主角不出现；通用档案目标仍可生成且不受小说人物限制）</span>
             <label v-for="t in data.corruptionTargets" :key="t.name">
               <input type="checkbox" :checked="t.selected" @change="e => onCorruptionTarget(t.name, e.target.checked)" />
@@ -341,7 +367,7 @@ onMounted(function () {
             <input id="adultAffectionEnabled" type="checkbox" :checked="!!st.affectionEnabled" @change="onToggle('affection', $event)" />
             <span>启用</span>
           </label>
-          <span class="char-nsfw-subtitle">总则 1 条 + 逐人亲密档案（0-100 数值，可双向波动）；不勾选角色时生成「通用档案」</span>
+          <span class="char-nsfw-subtitle">总则 1 条 + 逐人亲密档案（0-100 数值，可双向波动）；通用或逐人生成</span>
         </div>
         <div v-if="st.affectionEnabled" id="adultAffectionBody">
           <div class="char-nsfw-flavor-line" style="margin-bottom:6px;">
@@ -372,8 +398,13 @@ onMounted(function () {
             </div>
             <textarea id="adultAffectionExtraNotes" rows="2" placeholder="可选：补完相处模式、专属暗号、告白时机、信任考验重点……" :value="st.affectionExtraNotes || ''" @change="v => api().setAffectionExtra(v.target.value)"></textarea>
           </div>
-          <div class="char-nsfw-subtitle" style="margin-bottom:4px;">生成对象（来自世界书/小说人物；主角自动排除；不勾选则生成「通用档案」适用于所有角色）</div>
-          <div id="adultAffectionTargets" class="char-corruption-targets">
+          <div class="char-nsfw-subtitle" style="margin-bottom:4px;">生成对象（来自世界书/小说人物；主角自动排除；指定人物模式须勾选人物）</div>
+          <label>档案范围
+            <select class="ui-select" data-adult-selection-write :value="archiveMode('affection')" @change="api().setArchiveMode('affection',$event.target.value)">
+              <option value="none">不生成</option><option value="selected">指定人物</option><option value="general">通用档案</option>
+            </select>
+          </label>
+          <div v-if="archiveMode('affection') === 'selected'" id="adultAffectionTargets" class="char-corruption-targets">
             <span v-if="!data.affectionTargets.length" class="char-nsfw-subtitle">暂无可用角色（来自世界书/小说人物）</span>
             <label v-for="t in data.affectionTargets" :key="t.name">
               <input type="checkbox" :checked="t.selected" @change="e => onAffectionTarget(t.name, e.target.checked)" />
@@ -390,12 +421,31 @@ onMounted(function () {
 
       <div class="char-nsfw-flavor-line" style="margin-top:10px;gap:8px;padding-top:10px;border-top:1px dashed var(--color-border);">
         <span class="char-nsfw-sub" style="white-space:nowrap;">体系总纲</span>
-        <button type="button" id="btnGenSystemDigest" class="btn btn-primary adult-btn-compact" :disabled="!!ui.busy" @click="api().generateDigest()">生成/更新体系总纲</button>
+        <button type="button" id="btnGenSystemDigest" class="btn btn-primary adult-btn-compact" :disabled="!!ui.busy" @click="excluded = []; regenerateArchives = false; showPreview = true">生成/更新体系总纲</button>
         <button type="button" id="btnClearSystemDigest" class="btn btn-ghost adult-btn-compact" @click="api().removeDigest()">移除</button>
       </div>
-      <span class="char-nsfw-subtitle" style="margin-top:4px;display:block;">生成/更新时：先写恶堕世界书（总则 + 每名勾选角色分期档案，需 AI），再把选中体系编译为「[成人体系]」世界书条目（constant 常驻），配置摘要并入总则；导出卡即带。</span>
+      <span class="char-nsfw-subtitle" style="margin-top:4px;display:block;">预览会显示各类总纲的变化和篇幅。应用后随卡导出；逐人档案可单独选择重写。</span>
     </div>
 
+    <section v-if="showPreview" aria-label="体系更新预览">
+      <h3>本次更新</h3>
+      <div v-for="row in changes" :key="row.slot">
+        <label><input type="checkbox" :checked="!excluded.includes(row.slot)" @change="excluded = $event.target.checked ? excluded.filter(slot => slot !== row.slot) : [...excluded,row.slot]"/>
+          {{ row.label }} · {{ row.status }} · {{ row.chars }} 字
+        </label>
+      </div>
+      <label><input type="checkbox" v-model="regenerateArchives"/>同时重新生成已启用的进度档案（可能覆盖档案内手改）</label>
+      <p>普通人物正文保留原稿。调整面板后，已有总纲须应用更新才会改变。</p>
+      <button type="button" class="btn-inline" data-adult-digest-apply @click="api().generateDigest({regenerateArchives,slots: changes.filter(row => !excluded.includes(row.slot)).map(row => row.slot)})">应用更新</button>
+      <button type="button" class="btn-inline" @click="showPreview = false">关闭预览</button>
+    </section>
+    <details>
+      <summary>按人物与场景预览作用范围</summary>
+      <label v-for="(label,key) in scopeFields" :key="key">{{ label }}
+        <input v-model="scene[key]" class="ui-input" :aria-label="label"/>
+      </label>
+      <p v-for="row in sceneRows" :key="row.id">{{ row.title }} · {{ row.reason ? '未满足 · '+row.reason : '适用' }}</p>
+    </details>
     <AdultAddModal />
   </div>
 </template>

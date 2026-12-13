@@ -99,7 +99,7 @@ export function buildTrackRulesContent(opts) {
   return lines.join('\n');
 }
 
-/** 档案正文模板（按阶段分节，每节占位） */
+/** 档案正文模板。预设阶段有演法与事件示例，自定义阶段按作者给定的名称展开。 */
 export function buildTrackArchiveContentTemplate(opts) {
   var o = opts || {};
   var name = String(o.charName || '').trim() || '角色';
@@ -108,13 +108,14 @@ export function buildTrackArchiveContentTemplate(opts) {
   var lines = [];
   lines.push('【' + name + ' · ' + (o.archiveTitle || '进度档案') + '】');
   lines.push('【读取状态栏/MVU「' + statusLabel + '」数值（0-100）；仅采用与当前档位对应的阶段，禁止混用其他阶段】');
+  if (o.sectionHints?.length) lines.push('各档结合人物原设写入：' + o.sectionHints.join('、') + '。');
   lines.push('');
   stages.forEach(function(stage) {
     lines.push('## ' + stage);
-    (o.sectionHints || []).forEach(function(h) {
-      lines.push('- ' + h + '：（按「' + stage + '」档位、结合该角色初始设定展开）');
-    });
-    if (o.breakthroughHint) lines.push('- 突破条件：（' + o.breakthroughHint + '）');
+    var example = o.stageScenes?.get(stage);
+    lines.push(example ? example.scene : '从' + name + '在「' + stage + '」阶段愿意亲口说的一句话写起，让听见的人有所回应。按本卡的阶段设定决定接下来谁会靠近、停下或离开。');
+    if (example) lines.push('- 突破条件：' + example.event);
+    else if (o.breakthroughHint) lines.push('- 突破条件：（' + o.breakthroughHint + '）');
     lines.push('');
   });
   return lines.join('\n').trim() + '\n';

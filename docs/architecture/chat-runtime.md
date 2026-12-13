@@ -28,6 +28,10 @@
 - 卡字段 `personality` / `scenario` / `mes_example` 仅在 state 有值时注入。
 - 斜杠命令 placement、推理块完整链路未做。
 
+## 助手核对试聊证据
+
+助手使用试聊只读桥返回的选中消息或默认范围。诊断最多分析末 20 条，返回实际条数和省略条数。仅当消息 ID 对应的文本中存在引用的连续原句时，才标记证据匹配。未匹配的判断标为待核对，证据匹配也不代表判断正确。诊断本身不写卡。
+
 ## 上下文预算（与助手共用）
 
 试聊发送与世界书扫描缓冲、小说 RAG / prior 拼装统一走 `assistant/contextManager`（tiktoken `cl100k_base`）：
@@ -84,3 +88,7 @@ Episode Promote **只写 Story**（章草稿 / plotLedger），不写卡。完�
 | **MVU** | cast 平等；Promote 快照 = 全 cast |
 
 Continue 与焦点 NPC 按 §5.3 接在 `chatRuntime/prompt/build.mjs` 与 `playgroundBoot.mjs`。
+
+## 成人情境复测
+
+在试聊配置中显式选用当前面板的成人配置，并输入人物、关系对象、地点、开场和阶段。只把满足条件的配置编译为本次提示里的体系总纲；普通世界书仍按原触发规则处理。切卡清除复测条件。未启用复测时完全使用卡内世界书。此项用于对照本地试聊，不能替代外部酒馆验证。

@@ -26,6 +26,35 @@ describe('OpenAI SSE stream', function() {
     assert.equal(out.data.choices[0].message.content, '你世好');
   });
 
+  it('拼接 interleaved 工具调用与 reasoning_content；允许 tool-only 空正文', async function() {
+    var stream = new ReadableStream({
+      start: function(controller) {
+        var enc = new TextEncoder();
+        var frames = [
+          { choices: [{ delta: { tool_calls: [
+            { index: 0, id: 'call_', type: 'function', function: { name: 'get_card_', arguments: '{"message' } },
+            { index: 1, id: 'call_b', type: 'function', function: { name: 'search_card_', arguments: '{"query":"x"}' } },
+          ] } }] },
+          { choices: [{ delta: { reasoning_content: 'reason', tool_calls: [
+            { index: 0, id: '1', function: { name: 'history', arguments: 'Id":"m"}' } },
+            { index: 1, function: { name: 'memory', arguments: '}' } },
+          ] }, finish_reason: 'tool_calls' }] },
+        ];
+        frames.forEach((frame) => controller.enqueue(enc.encode('data: ' + JSON.stringify(frame) + '\n\n')));
+        controller.close();
+      },
+    });
+    var out = await readOpenAIStream(new Response(stream));
+    assert.equal(out.content, '');
+    assert.equal(out.reasoningContent, 'reason');
+    assert.equal(out.finishReason, 'tool_calls');
+    assert.equal(out.toolCalls.length, 2);
+    assert.equal(out.toolCalls[0].id, 'call_1');
+    assert.equal(out.toolCalls[0].function.name, 'get_card_history');
+    assert.equal(out.toolCalls[0].function.arguments, '{"messageId":"m"}');
+    assert.equal(out.toolCalls[1].function.name, 'search_card_memory');
+  });
+
   it('解析非流式文本里的 SSE 数据', function() {
     var out = parseOpenAIStreamText(
       'data: {"choices":[{"delta":{"content":"甲"}}]}\r\n\r\n'

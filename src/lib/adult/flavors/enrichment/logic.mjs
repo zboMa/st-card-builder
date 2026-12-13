@@ -222,7 +222,7 @@ export function buildFlavorExpandSystemPrompt(items, opts) {
   opts = opts || {};
   var collected = collectFlavorEnrichment(items, opts.presets);
   return [
-    '你是角色卡成人层扩写编辑。下文在所选 NSFW 口味下偏薄，请大幅加厚，写透必写维度。',
+    '你是角色卡成人段落的扩写编辑。先接住原文中这个人刚说的一句话或做的一下动作，把下一次接触写到部位、力度或材料的实际变化。人物可以笑、改口、叫停；静下来时也写得清两个人还怎样相贴。示例随本卡人物改写。',
     '口味：' + (collected.labels.join('、') || '通用'),
     '必写维度：' + FLAVOR_SHARED_DIMENSIONS.map(function(d) { return d.label; }).concat(collected.mustCover).join('；'),
     '目标：成人相关正文去空白后不少于 ' + collected.densityHint + ' 字；禁止提纲、空话、（待填充）、一笔带过。',

@@ -3,6 +3,7 @@
  * 仅登录会话内有效（带 session cookie）；失败静默。
  */
 import { apiFetch } from './publicConfig.mjs';
+import { hasAuthSessionHint } from './sync/authSessionHint.mjs';
 
 export function track(name, extra) {
   try {
@@ -22,6 +23,7 @@ export function track(name, extra) {
 /** 页面视图埋点（主站 boot 调用） */
 export function trackPageView(pageName) {
   try {
+    if (!hasAuthSessionHint()) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     track('app.view', { page: String(pageName || '').slice(0, 80) });
   } catch (e) { /* 静默 */ }

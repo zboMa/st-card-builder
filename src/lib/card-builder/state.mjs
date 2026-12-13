@@ -1,3 +1,5 @@
+import {adultConfigSnapshot} from '../adult/configSnapshot.mjs';
+import {buildAdultSystemDigest, isSystemDigestEntry} from '../adult/systemDigest.mjs';
 /**
  * 制卡主侧状态工厂 — 纯 JS 层，不含 DOM/持久化
  */
@@ -207,6 +209,14 @@ export function normalizeWBEntry(entry) {
 export function buildCardJSONFromDraft(d) {
   d = d || {};
   var entries = Array.isArray(d.worldbookEntries) ? d.worldbookEntries : [];
+  const ext = {...d.cardBuilderExtensions};
+  const snapshotKey = 'st-builder.adultConfig';
+  if (typeof d.nsfwEnabled === 'boolean' || typeof d.ntlEnabled === 'boolean') {
+    ext[snapshotKey] = {...ext[snapshotKey], ...adultConfigSnapshot(d)};
+  }
+  if (ext[snapshotKey] && !entries.some(isSystemDigestEntry)) {
+    entries = [...buildAdultSystemDigest(ext[snapshotKey]), ...entries];
+  }
   var fe = entries.map(function(e, i) {
     var src = normalizeDraftEntry(e);
     var st = toStExportEntry(src);
@@ -248,7 +258,6 @@ export function buildCardJSONFromDraft(d) {
   });
   var cn = String(d.charName || '').trim() || '无名角色';
   var wn = String(d.wbName || '').trim() || '无名世界书';
-  var ext = Object.assign({}, d.cardBuilderExtensions || {});
   ext.world = wn;
   if (d.regexScripts && d.regexScripts.length > 0) ext.regex_scripts = d.regexScripts;
   else delete ext.regex_scripts;

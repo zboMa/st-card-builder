@@ -2,6 +2,7 @@
  * 制卡主侧共享上下文（ctx）
  * 所有 panel 通过 ctx 访问共享状态、DOM、AI 基础设施
  */
+import { isContextLimit } from '../../aiConfig/contextLimit.mjs';
 import { escapeHtml } from '../../utils.mjs';
 import { showConfirmDialog } from '../../ui/confirmDialog.mjs';
 import {
@@ -11,104 +12,40 @@ import {
   feedbackFromKind,
 } from '../../ui/appMessage.mjs';
 
+import { createOpenAIStreamAccumulator, MAX_OPENAI_STREAM_CHARS, parseOpenAIStreamText } from './openAIStream.mjs';
+export { parseOpenAIStreamText };
+
 export async function readOpenAIStream(response, onDelta) {
-  var reader = response.body.getReader();
-  var decoder = new TextDecoder();
-  var buffer = '';
-  var content = '';
-  var usage = null;
-  var finishReason = null;
-  var done = false;
-
-  function handlePayload(payload) {
-    if (!payload || payload === '[DONE]') {
-      if (payload === '[DONE]') done = true;
-      return;
-    }
-    var obj;
-    try { obj = JSON.parse(payload); } catch (e) { return; }
-    if (obj && obj.usage) usage = obj.usage;
-    var choice = obj && Array.isArray(obj.choices) ? (obj.choices[0] || {}) : {};
-    var delta = choice.delta && typeof choice.delta === 'object' ? choice.delta : {};
-    var piece = '';
-    if (typeof delta.content === 'string') piece = delta.content;
-    else if (choice.message && typeof choice.message.content === 'string') piece = choice.message.content;
-    if (piece) {
-      content += piece;
-      if (typeof onDelta === 'function') {
-        try { onDelta(piece); } catch (e) { /* ignore */ }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const accumulator = createOpenAIStreamAccumulator(onDelta);
+  let buffer = '';
+  let completed = false;
+  function receive(line) {
+    if (line.startsWith('data:') && accumulator.handlePayload(line.slice(5).trim())) completed = true;
+  }
+  try {
+    while (!completed) {
+      const next = await reader.read();
+      if (next.done) break;
+      buffer += decoder.decode(next.value, { stream: true });
+      let end;
+      while (!completed && (end = buffer.indexOf('\n')) >= 0) {
+        receive(buffer.slice(0, end));
+        buffer = buffer.slice(end + 1);
       }
+      if (buffer.length > MAX_OPENAI_STREAM_CHARS) throw new Error('SSE 数据帧超过大小上限');
     }
-    if (choice.finish_reason != null) finishReason = choice.finish_reason;
+    if (!completed) receive(buffer + decoder.decode());
+    return accumulator.result(completed);
+  } finally {
+    if (completed) reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-
-  function handleBlock(block) {
-    String(block || '').split('\n').forEach(function(line) {
-      if (line.slice(0, 5) !== 'data:') return;
-      handlePayload(line.slice(5).trim());
-    });
-  }
-
-  while (!done) {
-    var step = await reader.read();
-    if (step.done) break;
-    buffer += decoder.decode(step.value, { stream: true });
-    buffer = buffer.replace(/\r\n/g, '\n');
-    var index;
-    while ((index = buffer.indexOf('\n\n')) >= 0) {
-      handleBlock(buffer.slice(0, index));
-      buffer = buffer.slice(index + 2);
-      if (done) break;
-    }
-  }
-  buffer += decoder.decode();
-  if (!done && buffer.trim()) handleBlock(buffer);
-  return {
-    content: content,
-    usage: usage,
-    finishReason: finishReason,
-    data: {
-      choices: [{ message: { content: content }, finish_reason: finishReason }],
-      usage: usage,
-    },
-  };
 }
 
-export function parseOpenAIStreamText(text, onDelta) {
-  var content = '';
-  var usage = null;
-  var finishReason = null;
-  String(text || '').replace(/\r\n/g, '\n').split('\n\n').forEach(function(block) {
-    block.split('\n').forEach(function(line) {
-      if (line.slice(0, 5) !== 'data:') return;
-      var payload = line.slice(5).trim();
-      if (!payload || payload === '[DONE]') return;
-      var obj;
-      try { obj = JSON.parse(payload); } catch (e) { return; }
-      if (obj && obj.usage) usage = obj.usage;
-      var choice = obj && Array.isArray(obj.choices) ? (obj.choices[0] || {}) : {};
-      var delta = choice.delta && typeof choice.delta === 'object' ? choice.delta : {};
-      var piece = typeof delta.content === 'string'
-        ? delta.content
-        : (choice.message && typeof choice.message.content === 'string' ? choice.message.content : '');
-      if (piece) {
-        content += piece;
-        if (typeof onDelta === 'function') {
-          try { onDelta(piece); } catch (e) { /* ignore */ }
-        }
-      }
-      if (choice.finish_reason != null) finishReason = choice.finish_reason;
-    });
-  });
-  return {
-    content: content,
-    usage: usage,
-    finishReason: finishReason,
-    data: {
-      choices: [{ message: { content: content }, finish_reason: finishReason }],
-      usage: usage,
-    },
-  };
+function unsupportedToolProtocol(body) {
+  return /(?:unsupported|unknown|unrecognized|unexpected)\s+(?:parameter|argument|field)\s*[:\s\["'`]*(?:tools|tool_choice)\b|\b(?:tools?|tool_calls|function calling|tool_choice)\s+(?:is |are )?(?:unsupported|not supported|not available)|(?:does not|doesn't|do not) support\s+(?:the\s+)?(?:tools?|tool_calls|function calling|tool_choice)|不支持.{0,10}(?:工具调用|tools|function calling)/i.test(body);
 }
 
 /**
@@ -323,134 +260,81 @@ export function createCardBuilderContext(sm) {
 
     /** 完整 fetchAIContent（含 debug 日志、JSON 解析） */
     fetchAIContent: async function(options) {
-      var opts = options || {};
-      var useStream = opts.stream !== false;
-      var requestBody = {
-        model: opts.model,
-        messages: opts.messages || [],
-        temperature: opts.temperature
-      };
-      if (opts.extraBody && typeof opts.extraBody === 'object') {
-        Object.keys(opts.extraBody).forEach(function(key) { requestBody[key] = opts.extraBody[key]; });
-      }
-      if (useStream) requestBody.stream = true;
-      else delete requestBody.stream;
-      ctx.logAIDebug('request', {
-        context: opts.context || 'unknown',
-        url: opts.url,
-        model: opts.model,
-        temperature: opts.temperature,
-        stream: useStream,
-        messages: requestBody.messages,
-        hasAuth: !!(opts.headers && opts.headers.Authorization)
-      });
-      var send = function() {
-        return fetch(opts.url, {
-          method: 'POST',
-          headers: opts.headers,
-          body: JSON.stringify(requestBody),
-          signal: opts.signal
+      const opts = options || {};
+      const requestBody = { model: opts.model, messages: opts.messages || [], temperature: opts.temperature, ...(opts.extraBody || {}) };
+      let useStream = opts.stream !== false;
+      let nativeFallback = false;
+      function toNonStreaming() { useStream = false; }
+      function hasTools() { return Array.isArray(requestBody.tools) && requestBody.tools.length > 0; }
+      function send() {
+        opts.signal?.throwIfAborted();
+        if (useStream) requestBody.stream = true;
+        else delete requestBody.stream;
+        ctx.logAIDebug('request', {
+          context: opts.context || 'unknown', url: opts.url, model: opts.model, temperature: opts.temperature,
+          stream: useStream, messages: requestBody.messages, hasAuth: !!opts.headers?.Authorization,
         });
-      };
-      var res = await send();
-      if (!res.ok && useStream && [400, 415, 422].indexOf(res.status) >= 0) {
-        useStream = false;
-        delete requestBody.stream;
-        res = await send();
+        return fetch(opts.url, { method: 'POST', headers: opts.headers, body: JSON.stringify(requestBody), signal: opts.signal });
       }
-      if (!res.ok) {
-        ctx.logAIDebug('http_error', { context: opts.context || 'unknown', status: res.status, statusText: res.statusText });
-        throw new Error((opts.httpErrorPrefix || '请求失败 HTTP ') + res.status);
-      }
-      var contentType = '';
-      try { contentType = String(res.headers && res.headers.get ? (res.headers.get('content-type') || '') : '').toLowerCase(); } catch (e) { /* ignore */ }
-      var streamed = null;
-      if (useStream && res.body && contentType.indexOf('application/json') < 0) {
-        try {
-          streamed = await readOpenAIStream(res);
-        } catch (err) {
-          ctx.logAIDebug('stream_read_failed', {
-            context: opts.context || 'unknown',
-            error: err && err.message ? err.message : String(err),
-          });
-          streamed = null;
-        }
-        if (streamed && streamed.content.trim()) {
-          var streamCache = promptCacheUsageSummary(streamed.usage);
-          if (streamCache.hit || streamCache.miss) {
-            window.__aiLastPromptCacheUsage__ = { hit: streamCache.hit, miss: streamCache.miss, ts: Date.now() };
+      async function sendWithCompatibility() {
+        let response = await send();
+        while (!response.ok) {
+          const retryStatus = [400, 415, 422, 501].includes(response.status);
+          let body = '';
+          try { body = await response.text(); } catch (error) { opts.signal?.throwIfAborted(); }
+          if (retryStatus && hasTools() && opts.fallbackMessages && unsupportedToolProtocol(body.slice(0, 16000))) {
+            requestBody.messages = typeof opts.fallbackMessages === 'function' ? opts.fallbackMessages() : opts.fallbackMessages;
+            delete requestBody.tools;
+            delete requestBody.tool_choice;
+            nativeFallback = true;
+          } else if (useStream && [400, 415, 422].includes(response.status)
+            && !isContextLimit({ status: response.status, body })) toNonStreaming();
+          else {
+            ctx.logAIDebug('http_error', { context: opts.context || 'unknown', status: response.status, statusText: response.statusText });
+            const error = new Error((opts.httpErrorPrefix || '请求失败 HTTP ') + response.status);
+            error.status = response.status;
+            error.body = body.slice(0, 16000);
+            throw error;
           }
-          ctx.logAIDebug('response', {
-            context: opts.context || 'unknown',
-            streamed: true,
-            contentPreview: ctx.safeDebugSlice(streamed.content),
-            usage: streamed.usage || null,
-            promptCache: streamCache,
-            finishReason: streamed.finishReason || null
-          });
-          return { data: streamed.data, content: streamed.content };
+          response = await send();
         }
-        useStream = false;
-        delete requestBody.stream;
-        res = await send();
-        if (!res.ok) {
-          ctx.logAIDebug('http_error', { context: opts.context || 'unknown', status: res.status, statusText: res.statusText });
-          throw new Error((opts.httpErrorPrefix || '请求失败 HTTP ') + res.status);
-        }
+        return response;
       }
-      var responseText = await res.text();
-      var data;
-      try {
-        data = JSON.parse(responseText);
-      } catch (err) {
-        if (responseText.indexOf('data:') >= 0) {
-          var parsed = parseOpenAIStreamText(responseText);
-          if (parsed.content.trim()) {
-            var fallbackCache = promptCacheUsageSummary(parsed.usage);
-            ctx.logAIDebug('response', {
-              context: opts.context || 'unknown',
-              streamed: true,
-              fallbackTextStream: true,
-              contentPreview: ctx.safeDebugSlice(parsed.content),
-              usage: parsed.usage || null,
-              promptCache: fallbackCache,
-              finishReason: parsed.finishReason || null
-            });
-            return { data: parsed.data, content: parsed.content };
-          }
-        }
-        ctx.logAIDebug('api_json_parse_failed', {
-          context: opts.context || 'unknown',
-          error: err.message,
-          responsePreview: ctx.safeDebugSlice(responseText)
+      function finish(payload, streamed) {
+        const cache = promptCacheUsageSummary(payload.usage);
+        if (cache.hit || cache.miss) window.__aiLastPromptCacheUsage__ = { hit: cache.hit, miss: cache.miss, ts: Date.now() };
+        ctx.logAIDebug('response', {
+          context: opts.context || 'unknown', streamed, contentPreview: ctx.safeDebugSlice(payload.content),
+          usage: payload.usage || null, promptCache: cache, finishReason: payload.finishReason || null,
         });
+        return { ...payload, nativeFallback };
+      }
+      let response = await sendWithCompatibility();
+      if (useStream && response.body && !String(response.headers.get('content-type') || '').toLowerCase().includes('application/json')) {
+        const streamed = await readOpenAIStream(response, opts.onDelta);
+        opts.signal?.throwIfAborted();
+        if (streamed.content.trim() || streamed.toolCalls.length || streamed.finishReason) return finish(streamed, true);
+        toNonStreaming();
+        response = await sendWithCompatibility();
+      }
+      const responseText = await response.text();
+      opts.signal?.throwIfAborted();
+      let data;
+      try { data = JSON.parse(responseText); }
+      catch (error) {
+        if (/^\s*data:/m.test(responseText)) return finish(parseOpenAIStreamText(responseText, opts.onDelta), true);
+        ctx.logAIDebug('api_json_parse_failed', { context: opts.context || 'unknown', error: error.message, responsePreview: ctx.safeDebugSlice(responseText) });
         ctx.updateAIDebugStatus('最近一次接口响应不是合法 JSON：' + (opts.context || 'unknown'), true);
         throw new Error('AI 接口返回了非 JSON 响应');
       }
-      var content = (((data || {}).choices || [])[0] || {}).message ? (((data || {}).choices || [])[0].message.content || '') : '';
-      // prompt 前缀缓存命中（DeepSeek/OpenAI 系自动缓存；仅统计展示，不建本地缓存）
-      var cache = promptCacheUsageSummary(data && data.usage);
-      if (cache.hit || cache.miss) {
-        window.__aiLastPromptCacheUsage__ = { hit: cache.hit, miss: cache.miss, ts: Date.now() };
-        ctx.logAIDebug('prompt_cache', {
-          context: opts.context || 'unknown',
-          hitTokens: cache.hit,
-          missTokens: cache.miss,
-          hitRatio: cache.hitRatio != null ? Number((cache.hitRatio * 100).toFixed(1)) : null,
-          detail: cache.hitRatio != null
-            ? ('缓存命中 ' + cache.hit + ' tok（' + (cache.hitRatio * 100).toFixed(1) + '%），未命中 ' + cache.miss + ' tok')
-            : '接口未返回缓存命中字段',
-        });
-      }
-      ctx.logAIDebug('response', {
-        context: opts.context || 'unknown',
-        apiResponsePreview: ctx.safeDebugSlice(responseText),
-        contentPreview: ctx.safeDebugSlice(content),
-        usage: data && data.usage ? data.usage : null,
-        promptCache: cache,
-        finishReason: (((data || {}).choices || [])[0] || {}).finish_reason || null
-      });
-      return { data: data, content: content };
+      const choice = data?.choices?.[0] || {};
+      const message = choice.message || {};
+      const content = typeof message.content === 'string' ? message.content : '';
+      if (content && opts.onDelta) opts.onDelta(content);
+      return finish({
+        data, content, usage: data?.usage, toolCalls: Array.isArray(message.tool_calls) ? message.tool_calls : [],
+        reasoningContent: String(message.reasoning_content || ''), finishReason: choice.finish_reason || null,
+      }, false);
     },
 
     // ===== AI debug helpers =====

@@ -103,6 +103,8 @@ export function bootMainActionEngine(deps) {
     },
   });
 
+  engine.register({id:'card.adult.digest',selector:'[data-adult-digest-apply]'});
+  engine.register({id:'card.adult.configure',selector:'[data-adult-selection-write]'});
   MAIN_NOVEL_BINDINGS.forEach(function(b) {
     engine.register(b);
   });
@@ -153,7 +155,9 @@ export function bootMainActionEngine(deps) {
 
   // DOM 就绪后再绑一次 el（Astro 面板可能晚挂）
   function rebindEls() {
-    MAIN_NOVEL_BINDINGS.forEach(function(b) {
+    engine.register({id:'card.adult.digest',selector:'[data-adult-digest-apply]'});
+  engine.register({id:'card.adult.configure',selector:'[data-adult-selection-write]'});
+  MAIN_NOVEL_BINDINGS.forEach(function(b) {
       engine.register(b);
     });
     engine.refresh();

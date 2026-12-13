@@ -12,6 +12,9 @@ import { pickCorruptionTargets } from '../../corruptionProgress.mjs';
 import { pickAffectionTargets } from '../../affectionProgress.mjs';
 import { NTL_GROUPS, NTL_GROUP_IDS } from '../../adult/ntl/groups.mjs';
 
+import {catalogGuide, flavorUsesSlot} from '../../adult/catalogGuide.mjs';
+import {readSelectionNote} from '../../adult/selectionScope.mjs';
+
 function asItems(list) {
   return Array.isArray(list) ? list : [];
 }
@@ -55,13 +58,19 @@ export function dashedRow(kind, it, idx, total, data) {
     blurb = info.summary || '';
     notePlaceholder = '可选：补充该禁忌方向的额外要求';
   }
+  const map = {flavor: data.presets, ntl: data.tabooTypes, speech: data.speechPresets, posture: data.posturePresets}[kind];
+  const preset = map?.[it.id];
+  const guide = preset && catalogGuide(kind, preset);
+  const parsed = kind === 'worldview' ? {note:it.note,scope:{}} : readSelectionNote(it.note);
   var canMove = kind !== 'ntl';
   return {
     id: it.id,
-    title: title,
+    title: guide?.label || title,
     tag: tag,
-    blurb: blurb,
-    note: it.note || '',
+    blurb: guide?.distinction || blurb,
+    scope: parsed.scope,
+    usesSlot: kind === 'flavor' && flavorUsesSlot(preset),
+    note: parsed.note || '',
     notePlaceholder: notePlaceholder,
     canMove: canMove,
     canUp: canMove && idx > 0,
@@ -71,9 +80,12 @@ export function dashedRow(kind, it, idx, total, data) {
 
 function rows(kind, items, data) {
   var list = asItems(items);
-  return list.map(function (it, idx) {
-    return dashedRow(kind, it, idx, list.length, data);
-  });
+  const result = list.map((it,idx) => dashedRow(kind,it,idx,list.length,data));
+  if (kind === 'flavor') {
+    const primary = result.find(row => row.usesSlot);
+    result.forEach(row => { row.tag = row === primary ? '主调色盘' : row.usesSlot ? '辅调' : '题材修饰'; });
+  }
+  return result;
 }
 
 export function buildWorldframeView(state, data) {
@@ -166,7 +178,7 @@ export function buildAdultLists(state, data) {
         ? ('已选 ' + worldview.length + ' / ' + MAX_WORLDVIEW_PRESET_ITEMS)
         : ('最多 ' + MAX_WORLDVIEW_PRESET_ITEMS + ' 项'),
       flavor: flavor.length
-        ? ('已选 ' + flavor.length + ' / ' + ((data && data.maxItems) || 5))
+        ? ('口味槽已选 ' + flavor.filter(it => flavorUsesSlot(data.presets?.[it.id])).length + ' / ' + ((data && data.maxItems) || 5))
         : ('最多 ' + ((data && data.maxItems) || 5) + ' 个'),
     },
   };
@@ -312,12 +324,24 @@ export function buildAddCatalog(kind, state, data) {
   return out;
 }
 
+export function guidedCatalog(kind,state,data) {
+  const original = buildAddCatalog(kind,state,data);
+  if (kind === 'worldview') return original;
+  const groups = new Map();
+  for (const group of original) for (const item of group.items) {
+    const guide = catalogGuide(kind, item.full);
+    const key = guide.family ? guide.facet + ' · ' + guide.family : guide.facet;
+    if (!groups.has(key)) groups.set(key, {id:key,label:key,items:[]});
+    groups.get(key).items.push({...item,...guide,summary:guide.distinction,oldGroup:group.label,usesSlot:kind === 'flavor' && flavorUsesSlot(item.full)});
+  }
+  return [...groups.values()];
+}
 export function buildAddModal(kind, state, data) {
   if (!kind || !data) return null;
   var meta = kind === 'worldview'
     ? { label: '世界观预设', hint: '最多 ' + MAX_WORLDVIEW_PRESET_ITEMS + ' 项；首项为主底盘，其余为叠加层' }
     : kind === 'flavor'
-      ? { label: '口味', hint: '最多 ' + ((data.maxItems) || 5) + ' 个；首项为主调色盘' }
+      ? { label: '口味', hint: '最多 ' + ((data.maxItems) || 5) + ' 个口味槽；场景、服饰及题材可另选' }
       : kind === 'posture'
         ? { label: '姿势语言', hint: '不占口味槽；可多选；禁止儿童性化' }
         : kind === 'speech'
@@ -339,9 +363,9 @@ export function buildAddModal(kind, state, data) {
     label: meta.label,
     hint: meta.hint,
     max: max,
-    catalog: buildAddCatalog(kind, state, data),
+    catalog: guidedCatalog(kind, state, data),
     selected: rows(kind, current, data),
-    selectedHead: '已选： ' + asItems(current).length + cap,
+    selectedHead: '已选： ' + asItems(current).length + (kind === 'flavor' ? ' 项（含题材修饰）' : cap),
   };
 }
 
@@ -370,6 +394,7 @@ export function buildAddItemPreview(kind, catalog, id) {
   if (!info) return null;
   return {
     title: info.label,
+    guide: info,
     summary: info.full && info.full.summary ? info.full.summary : '',
     blocks: itemPreview(info.full),
     description: info.description || info.summary || '',

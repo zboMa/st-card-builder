@@ -116,13 +116,14 @@ export function planAssistantRetry(uiMessages) {
     next.push(m);
   }
 
-  var continueTurn = toolCount > 0;
+  const completed = list[userIndex].workPlan?.steps?.some(s => ['done','staged','applied'].includes(s.state));
+  var continueTurn = toolCount > 0 || !!completed;
   return {
     userIndex: userIndex,
     userText: userText,
     toolCount: toolCount,
     mode: continueTurn ? 'continue' : 'restart',
-    startStep: continueTurn ? Math.max(1, toolCount) : 0,
+    startStep: completed ? 1 : continueTurn ? Math.max(1, toolCount) : 0,
     nextMessages: next,
   };
 }

@@ -19,6 +19,7 @@ import {
   buildGeneralArchiveEntry,
   buildGeneralArchiveContent,
   buildArchiveContentTemplate,
+  buildArchiveUserPrompt,
   buildArchiveWorldbookEntry,
   findAffectionEntries,
   buildAffectionExportIssues,
@@ -30,6 +31,26 @@ import { entryExportComment } from '../src/lib/worldbook/worldbookEntryBridge.mj
 import { buildTrackRulesContent, valueToStageName, valueToStageIndex } from '../src/lib/progressTrack.mjs';
 
 describe('affectionProgress', function() {
+  it('纯爱档案和生成提示按成人开关选择同一阶段示例', function() {
+    const stages = ['陌生', '亲密', '自定义重逢'];
+    const archive = buildGeneralArchiveEntry(stages, true).content;
+    const scene = archive.split('## 亲密\n')[1].split('\n')[0];
+    assert.match(scene, /舌尖/);
+    assert.ok(buildArchiveContentTemplate('林晚', stages, true).includes(scene));
+    assert.ok(buildArchiveUserPrompt({ charName: '林晚', stageNames: stages, nsfwEnabled: true }).includes(scene));
+    for (const mode of [false, undefined]) {
+      const outputs = [
+        buildGeneralArchiveEntry(stages, mode).content,
+        buildArchiveContentTemplate('林晚', stages, mode),
+        buildArchiveUserPrompt({ charName: '林晚', stageNames: stages, nsfwEnabled: mode }),
+      ];
+      for (const output of outputs) {
+        assert.ok(!output.includes(scene));
+        assert.ok(output.includes('自定义重逢'));
+      }
+    }
+  });
+
   it('presets / defaults', function() {
     assert.equal(DEFAULT_AFFECTION_PRESET, '6');
     assert.equal(AFFECTION_PRESETS['6'].stages.length, 6);

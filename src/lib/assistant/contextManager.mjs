@@ -271,18 +271,27 @@ export function truncateToTokens(text, maxTokens) {
   var cap = Math.max(0, Math.floor(Number(maxTokens) || 0));
   if (!cap) return '';
   if (!s) return '';
-  // 预切字符窗，避免对整章/长召回整段 BPE
-  var maxChars = Math.min(s.length, Math.max(cap * 4, cap + 64));
-  var head = s.length > maxChars ? s.slice(0, maxChars) : s;
-  if (countTokens(head) <= cap && head === s) return s;
-  var enc = encoder();
-  var ids = enc.encode(head);
-  if (ids.length <= cap && head === s) return s;
-  var marker = '\n…(已按 token 截断)';
-  var markerTok = enc.encode(marker).length;
-  var keep = Math.max(1, Math.min(ids.length, cap - markerTok));
-  if (keep >= ids.length && head === s && ids.length + markerTok <= cap) return s;
-  return enc.decode(ids.slice(0, keep)) + marker;
+  // Match countTokens' chunk size. Encoding one huge CJK run can stall the UI.
+  const enc = encoder();
+  const marker = '\n…(已按 token 截断)';
+  const keep = Math.max(0, cap - countTokens(marker));
+  let used = 0;
+  let end = 0;
+  for (let i = 0; i < s.length; i += ENCODE_CHUNK_CHARS) {
+    const chunk = s.slice(i, i + ENCODE_CHUNK_CHARS);
+    const next = countTokens(chunk);
+    if (used + next <= keep) end = i + chunk.length;
+    else if (used < keep) {
+      const prefix = enc.decode(enc.encode(chunk).slice(0, keep - used)).replace(/\uFFFD+$/, '');
+      end = i + prefix.length;
+    }
+    used += next;
+    if (used > cap) {
+      if (end && /[\uD800-\uDBFF]/.test(s[end - 1])) end--;
+      return keep ? s.slice(0, end) + marker : (cap >= countTokens(marker) ? marker : '');
+    }
+  }
+  return s;
 }
 
 /**

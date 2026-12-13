@@ -54,7 +54,7 @@ engine.getSnapshot()
 - 小说工坊：`browserApp.renderGates` → `engine.refresh()`；扫描/抽取/分析等 begin/end。
 - 制卡：`cardManagerCrud` / Render / Bind / AI 引擎 / 导入 boot。
 - 创作：`manageActions` + `writeActions`。
-- 试聊 / 助手：`card.chat.reply` / `card.assistant.react`。
+- 试聊 / 助手：`card.chat.reply` / `card.assistant.react`。单份和整组应用、撤销共用 `card.assistant.commit`。调整计划、改句、锁定与保存偏好复用 `card.assistant.memory`。请求暂停仅在当前步骤完成后生效，中途取消仍走任务中心。
 - 管理端：ops + 备份 busy scope。
 
 ## 验证
@@ -63,3 +63,5 @@ engine.getSnapshot()
 npm test   # 含 tests/actionEngine*.test.mjs
 npm run build
 ```
+
+成人配置范围与档案模式使用 `card.adult.configure`，当前作用域已有写任务时禁止修改。

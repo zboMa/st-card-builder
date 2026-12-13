@@ -1,3 +1,4 @@
+import {scopeInstruction,readSelectionNote} from '../../selectionScope.mjs';
 /**
  * NTL 禁忌类型丰满：必写维度、写作指南、反模式、密度门槛与扩写提示
  * 对标 nsfwFlavorEnrichment；与 NSFW 解耦，可单独开或叠加。
@@ -265,12 +266,16 @@ export function buildNtlTabooHintFromTypes(typeIdsOrItems, opts) {
   });
   if (!list.length || !tabooTypes) return '';
 
+  if (items.length > 1 && items.some(it => Object.keys(readSelectionNote(it.note).scope).length)) {
+    return [scopeInstruction,...items.map(it => buildNtlTabooHintFromTypes([it],opts))].join('\n');
+  }
   var noteMap = Object.create(null);
   items.forEach(function(it) { if (it && it.id) noteMap[it.id] = it.note || ''; });
 
   var collected = collectNtlEnrichment(list, tabooTypes);
   var lines = [];
   lines.push('\n【NTL 禁忌方向·丰满写作规范】');
+  lines.push(scopeInstruction,'关系与后果分别成立。记录当事人、传闻与确证的范围，允许澄清、退出、修复或公开；保留作者指明的走向。');
   if (opts.intro) lines.push(opts.intro);
 
   list.forEach(function(id, idx) {
@@ -278,7 +283,7 @@ export function buildNtlTabooHintFromTypes(typeIdsOrItems, opts) {
     if (!info) return;
     var notePart = noteMap[id] ? ('；用户补充：' + noteMap[id]) : '';
     lines.push((idx + 1) + '. ' + info.label + '：' + (info.description || '') + notePart);
-    if (info.writingGuide) lines.push('   写法：' + info.writingGuide);
+    if (info.writingGuide) lines.push('【写作指南】' + info.writingGuide);
   });
 
   lines.push('【必写维度·须写透】');
@@ -289,10 +294,6 @@ export function buildNtlTabooHintFromTypes(typeIdsOrItems, opts) {
     lines.push('- ' + lab);
   });
 
-  if (collected.writingGuides.length) {
-    lines.push('【写作指南】');
-    collected.writingGuides.forEach(function(g) { lines.push('- ' + g); });
-  }
   if (collected.antiPatterns.length) {
     lines.push('禁止/避免：' + collected.antiPatterns.join(' / '));
   }

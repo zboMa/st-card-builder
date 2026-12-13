@@ -355,14 +355,26 @@ export function attachWorldbookBridge(ctx, s, panel) {
         opts = opts || {};
         var before = ctx.state.worldbookEntries.length;
         var preview = !!opts.preview;
-        var result = await runTracked(ctx, 'wb_single', '助手·世界书拆条生成', String(opts.direction || opts.instruction || '').slice(0, 40), async function(task) {
+        var generate = async function(task) {
           return await s.generateContextAwareWBEntry(opts.direction || opts.instruction || '', '助手调用。', task.signal, {
             includeCharData: true, includeOtherEntries: true,
             multi: true,
             brief: opts.brief || null,
             preview: preview,
+            projectedState: preview ? opts.projectedState : null,
+            assistantContext: opts.assistantContext || '',
           });
-        });
+        };
+        var result = opts.dryRun ? await generate({ signal: opts.signal })
+          : await runTracked(ctx, 'wb_single', '助手·世界书拆条生成', String(opts.direction || opts.instruction || '').slice(0, 40), generate);
+        if (result && opts.dryRun) {
+          return {
+            entries: (result.entries || []).map(function(entry) { return normalizeWBEntry(entry); }),
+            entry: result.entries && result.entries.length === 1 ? normalizeWBEntry(result.entries[0]) : null,
+            needsReview: !!result.needsReview, intentCheck: result.intentCheck || null,
+            split: result.split || null, linkWarning: result.linkWarning || '',
+          };
+        }
         if (result && (preview || result.needsReview)) {
           var draftId = putDraft(result.entries || [], opts.brief || null, result.intentCheck || null, result.split || null);
           return {
@@ -411,6 +423,18 @@ export function attachWorldbookBridge(ctx, s, panel) {
         var id = String((opts && opts.draftId) || '');
         var existed = wbDrafts.delete(id);
         return { discarded: existed };
+      },
+      previewMutation: async function(opts) {
+        opts = opts || {};
+        var entryId = String(opts.entryId || opts.id || '');
+        var matches = (opts.projectedState?.worldbookEntries || ctx.state.worldbookEntries || []).map(function(entry, index) { return { entry: entry, index: index }; })
+          .filter(function(item) { return item.entry && String(item.entry.id || '') === entryId; });
+        if (matches.length !== 1) throw new Error(matches.length ? '世界书目标 ID 不唯一' : '找不到指定世界书条目');
+        var result = await s.aiRewriteEntry(matches[0].index, opts.instruction || opts.direction || '', null, {
+          brief: opts.brief || null, preview: true, signal: opts.signal, projectedState: opts.projectedState,
+        });
+        if (!result || !result.entry) throw new Error('世界书预览未生成结果');
+        return Object.assign({ entry: result.entry, entryId: entryId, mode: opts.mode || 'expand' }, toAiJsonEntry(result.entry));
       },
       mutateEntry: async function(opts) {
         opts = opts || {};

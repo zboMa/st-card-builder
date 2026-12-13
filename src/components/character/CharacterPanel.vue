@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useStore } from '@nanostores/vue';
 import { stateVersion } from '../../lib/store/cardStore.mjs';
 import { characterUiStore } from '../../lib/store/characterStore.mjs';
+import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
 import CharacterAvatarAside from './CharacterAvatarAside.vue';
 import CharacterAvatarGallery from './CharacterAvatarGallery.vue';
 import CharacterTags from './CharacterTags.vue';
@@ -144,7 +145,8 @@ onBeforeUnmount(function () {
 
     <div class="form-group">
       <div class="ui-label-row">
-        <label>场景契约 (charDesc)</label>
+        <label for="charDesc">场景契约 (charDesc)</label>
+        <button type="button" class="btn-inline" @click="assistantApi.referenceTarget({ kind: 'character', field: 'charDesc' })">引用给助手</button>
         <span id="charDescTok" class="tok-text" :title="tokens.descTitle" aria-live="polite">{{ tokens.descText }}</span>
       </div>
       <textarea

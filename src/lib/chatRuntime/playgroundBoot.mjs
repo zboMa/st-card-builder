@@ -174,6 +174,9 @@ export function initChatPlayground() {
     });
   }
   window.addEventListener('card-draft-changed', function() {
+    const scopeOn = document.getElementById('chatAdultScopeOn');
+    if (scopeOn) scopeOn.checked = false;
+    document.querySelectorAll('[data-chat-adult-scope]').forEach(el => { el.value = ''; });
     loadSessionForCurrentCard();
     refreshFocusNpcOptions();
   });
@@ -343,7 +346,12 @@ export function initChatPlayground() {
     var char = getCurrentCharData();
     return buildTrialChatMessages({
       getChar: getCurrentCharData,
-      getWb: getWorldbookEntries,
+      getWb: () => {
+        const entries = getWorldbookEntries();
+        if (!document.getElementById('chatAdultScopeOn')?.checked || !window.__adultConfigApi__?.trialEntries) return entries;
+        const scene = Object.fromEntries(Array.from(document.querySelectorAll('[data-chat-adult-scope]'), el => [el.dataset.chatAdultScope,el.value]));
+        return window.__adultConfigApi__.trialEntries(entries,scene);
+      },
       getRegex: getRegexScripts,
       getPresets: getPresetMessages,
       history: chatHistory,

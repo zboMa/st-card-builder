@@ -2,6 +2,7 @@
  * AI 引擎：面板 API（拆自 aiEngine）
  */
 import { generateCardJSON, AI_KEY } from '../state.mjs';
+import { normalizeModelOptions } from '../../aiConfig/modelMetadata.mjs';
 import {
   normalizeCharTags,
   mergeCharTags,
@@ -196,12 +197,8 @@ export function attachAiEnginePanel(ctx, s, panel) {
           var errMsg = (result && (result.error && result.error.message || result.message || result.error)) || ('HTTP ' + res.status);
           throw new Error(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
         }
-        var models = Array.isArray(result && result.data)
-          ? result.data.map(function(m) { return m && (m.id || m.name); }).filter(Boolean)
-          : Array.isArray(result) ? result.map(function(m) { return m && (m.id || m.name) || m; }).filter(Boolean) : [];
-        models = models.map(function(m) { return String(m); });
-        models.sort();
-        if (!models.length) {
+        var modelOptions = normalizeModelOptions(result);
+        if (!modelOptions.length) {
           if (modelEl) {
             modelEl.innerHTML = '<option value="">未获取到模型</option>';
           }
@@ -209,19 +206,21 @@ export function attachAiEnginePanel(ctx, s, panel) {
           return;
         }
         if (modelEl) {
-          modelEl.innerHTML = models.map(function(m) {
-            var em = escape(m);
-            return '<option value="' + em + '">' + em + '</option>';
+          modelEl.innerHTML = modelOptions.map(function(model) {
+            var em = escape(model.id);
+            var windowAttr = model.contextWindow ? ' data-context-window="' + model.contextWindow + '"' : '';
+            return '<option value="' + em + '"' + windowAttr + '>' + em + '</option>';
           }).join('');
+          for (const option of modelEl.options) option.dataset.endpoint = base.replace(/\/+$/, '');
           var saved = {};
           try { saved = JSON.parse(localStorage.getItem(AI_KEY)) || {}; } catch (e) { console.warn('Parsing saved AI config failed', e); }
-          if (saved.model && models.indexOf(saved.model) >= 0) modelEl.value = saved.model;
+          if (saved.model && modelOptions.some(function(model) { return model.id === saved.model; })) modelEl.value = saved.model;
         }
         s.persistAiConfig();
-        setFetchStatus('\u2705 成功获取 ' + models.length + ' 个模型', true);
+        setFetchStatus('\u2705 成功获取 ' + modelOptions.length + ' 个模型', true);
         var modalStatus = ctx.$('aiStatus');
         if (modalStatus && modalStatus !== statusEl) {
-          modalStatus.textContent = '\u2705 成功获取 ' + models.length + ' 个模型！';
+          modalStatus.textContent = '\u2705 成功获取 ' + modelOptions.length + ' 个模型！';
           modalStatus.style.color = '#10b981';
         }
       } catch (err) {

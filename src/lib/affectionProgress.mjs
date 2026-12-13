@@ -75,6 +75,28 @@ export var AFFECTION_ANCHOR_LINES = [
 export var AFFECTION_BREAKTHROUGH_HINT = '进入下一档需发生的里程碑事件，须写具体';
 
 /** 亲密档案每阶段写作维度 */
+const affectionStageScenes = new Map([
+  ['陌生', { scene: '伸手接杯子时，两人的指尖碰了碰。她先松了手，却在分别时回头问：“下回见面，还能这么叫你吗？”', event: '再度相见时对方记得这个称呼，她才愿意说自己的名字。' }],
+  ['点头之交', { scene: '她已经能从楼梯上的脚步认出对方。今天她没急着擦肩过去，索性站在原地：“你路过三次了。这次是来找我的吧？”', event: '有人主动留下等一次回答，下一回的见面才算约会。' }],
+  ['相识', { scene: '两人均已成年，又都愿意靠近时，她才指着唇角说：“上回你一直看这里。今天还想看？”对方凑近，她没忙着吻，先等一句真的想。', event: '她自己挑了下次见面的时间，对方依约前来；把那天碰过的手记给两个人。' }],
+  ['亲近', { scene: '她已经敢领着爱人的手去找她腰上那一小块怕痒的皮肤。碰对了，她反倒把人拉得更近：“我是笑，又没说要躲。”', event: '让她第一次能把真正不喜欢的事说清，也看到爱人当场照办。' }],
+  ['信赖', { scene: '“灯留着，我想看你。”灯亮着时，她肯把自己原本躲开的那一侧转过来。想改主意的时候也能直接开口，身边那个人一向听得进去。', event: '一句不易出口的实话有了可以指认的回应，下次她才敢先碰对方。' }],
+  ['亲密', { scene: '爱人嘴唇还没落下，手先被她轻轻带偏半寸。“左边。你总说自己记性好。”对方低头笑了一声，准确地亲到她最喜欢的地方。', event: '一方说出只有对方才知道的偏好；另一方在日后的一次相遇中真的记得。' }],
+  ['誓言', { scene: '“我想同你过的不只这一晚。”她还跨坐在爱人的膝上，却先把明天为谁留一把钥匙说清楚。对方既可以亲她，也要能回答明天究竟来不来。', event: '承诺落实为一次实际交托，作出承诺的人承担相应的选择。' }],
+  ['灵魂伴侣', { scene: '她累了能直接说“今天只想枕着你”，想要时也能笑着把对方牵回来：“昨晚没做完的那件事，我还记着。”两种答复都被爱人认真听。', event: '到了末档仍可争执、冷落或修复，记录这一次怎样重新亲近，不另造更高档位。' }],
+]);
+
+const adultAffectionScenes = new Map(affectionStageScenes);
+for (const [stage, scene] of [
+  ['亲近', '她把爱人的手领到衬衣里面，指尖才碰到乳尖就笑着躲了一下。“我是痒。你把手心也贴上来，我想试试。”那只手暖暖地合拢，她这次自己往里贴了贴。'],
+  ['信赖', '“灯留着，我想看你的嘴。”她自己分开腿，等爱人低头吻到小穴边，才说出从前没敢讲的那句：“左边太痒。回到阴蒂上，轻轻舔。嗯，就是这样。”听见那一声笑，她终于敢睁开眼看。'],
+  ['亲密', '爱人才俯下身，她已经把一条腿搭上对方肩膀：“记得我喜欢哪儿吗？”舌尖径直碰到阴蒂，她抓着枕套笑骂了一句：“记性这么好，刚才还让我求你。”爱人抬头，嘴唇还湿着：“你求我那句，我也爱听。”'],
+  ['誓言', '做完爱她还光着身子跨坐在爱人腿上，从枕套底下摸出一把钥匙：“下周回来你自己进门。我想哪天睁眼就有你这双手抱着我。”爱人吻了吻她胸口，认真问是哪一班车。她最想听的那个答复，便落在两个人一起挑好的车次上。'],
+  ['灵魂伴侣', '昨晚她累，只把爱人的手拢在自己腰上睡了一觉。今天她先醒，脱了内裤，把人吻醒：“睡够了。昨天欠的是我想要的那一口，现在还想吃我的小穴吗？”爱人笑着往被窝里钻，又被她拉回来：“先亲嘴。我还想尝尝你。”'],
+]) {
+  adultAffectionScenes.set(stage, { ...affectionStageScenes.get(stage), scene });
+}
+
 export var AFFECTION_SECTION_HINTS = [
   '心理状态与安全感',
   '相处模式与距离感',
@@ -268,9 +290,9 @@ export function buildArchiveWorldbookEntry(charName, content, aliases) {
   });
 }
 
-export function buildGeneralArchiveEntry(stageNames) {
+export function buildGeneralArchiveEntry(stageNames, nsfwEnabled = false) {
   return patchForRegistrySlot(WB_OWNER.affection, 'general', {
-    content: buildGeneralArchiveContent(stageNames),
+    content: buildGeneralArchiveContent(stageNames, nsfwEnabled),
     keys: [],
     strategy: 'constant',
     position: 0,
@@ -282,7 +304,7 @@ export function buildGeneralArchiveEntry(stageNames) {
   });
 }
 
-export function buildGeneralArchiveContent(stageNames) {
+export function buildGeneralArchiveContent(stageNames, nsfwEnabled = false) {
   var stages = asTrimmedList(stageNames);
   if (stages.length < AFFECTION_STAGE_MIN) stages = AFFECTION_PRESETS['6'].stages.slice();
   var lines = [];
@@ -290,25 +312,27 @@ export function buildGeneralArchiveContent(stageNames) {
   lines.push('适用于任何角色——包括随机刷新、临时登场、没有专属档案的角色。');
   lines.push('读取状态栏/MVU「NPC.{角色名}.' + AFFECTION_STATUS_LABEL + '」（0-100 数值）；仅采用与当前档位对应的阶段，禁止混用其他阶段。');
   lines.push('演绎时把下列「他/她」替换为该角色名，并结合其性格与处境展开。');
+  lines.push('读每一档时留意以下内容；示例按实际人物与关系改写。');
+  AFFECTION_SECTION_HINTS.forEach(function(h) { lines.push('- ' + h); });
   lines.push('');
   stages.forEach(function(s) {
     lines.push('## ' + s);
-    AFFECTION_SECTION_HINTS.forEach(function(h) {
-      lines.push('- ' + h + '：（按「' + s + '」档位、结合该角色初始设定展开）');
-    });
-    lines.push('- 突破条件：（进入下一档需发生的里程碑事件之一，须写具体）');
+    var example = (nsfwEnabled ? adultAffectionScenes : affectionStageScenes).get(s);
+    lines.push(example ? example.scene : '照「' + s + '」当下的关系选一个现场。她还不敢把想要的事说全，怎样借一次邀约试着开口；等到敢说时，又怎样用只有爱人听得懂的话直接讨要。');
+    lines.push('- 突破条件：' + (example ? example.event : '按自定义阶段「' + s + '」写出当事人的选择、现场回应和事后仍可查证的关系变化。'));
     lines.push('');
   });
   return lines.join('\n').trim() + '\n';
 }
 
-export function buildArchiveContentTemplate(charName, stageNames) {
+export function buildArchiveContentTemplate(charName, stageNames, nsfwEnabled = false) {
   return buildTrackArchiveContentTemplate({
     charName: charName,
     stageNames: stageNames,
     statusLabel: AFFECTION_STATUS_LABEL,
     archiveTitle: '亲密档案',
     sectionHints: AFFECTION_SECTION_HINTS,
+    stageScenes: nsfwEnabled ? adultAffectionScenes : affectionStageScenes,
     breakthroughHint: AFFECTION_BREAKTHROUGH_HINT,
   });
 }
@@ -322,9 +346,7 @@ export function buildArchiveSystemPrompt() {
   return [
     '你是角色卡世界书作者，专写「亲密关系进度」分期人物说明（面向世界书 NPC，不是主角卡面 Description）。',
     '为单一角色生成一条完整世界书正文：包含全部阶段，每阶段用 Markdown ## 标题（标题须与阶段表完全一致）。',
-    '每阶段必须写成可直接扮演的丰满段落，覆盖并写透：',
-    '1) 心理状态与安全感 2) 相处模式与距离感 3) 对主角的态度与依赖',
-    '4) 记忆点与专属细节（两人之间的暗号、习惯、昵称） 5) 愿望与未说出口的话 6) 扮演注意。',
+    '把心理和关系写进当场的对白：她想靠近时怎么问，爱人记得她哪一次请求，下一次她才肯主动说什么。成年亲密场景按本卡选定尺度写清接触、感受和回答，正想开口却改了一个字也可以是这一档独有的变化。',
     '阶段读取方式：状态栏/MVU 变量「' + AFFECTION_STATUS_LABEL + '」为 0-100 数值；每阶段开头注明该档数值区间（如 40-59），同档数值越高越亲近，行为基调以本阶段为准。',
     '每阶段末尾必须另写一段「突破条件」：进入下一档需发生的里程碑事件（深谈/共历/告白/守护/信任考验/交托之一的具体化），防止无事件凭空刷档。',
     '字数：每一阶段正文（含突破条件）' + AFFECTION_TARGET_CHARS_PER_STAGE.min + '-' + AFFECTION_TARGET_CHARS_PER_STAGE.max + ' 字（不含标题）；禁止提纲、空话、（待填充）、一笔带过。',
@@ -336,6 +358,7 @@ export function buildArchiveSystemPrompt() {
 
 export function buildArchiveExpandSystemPrompt() {
   return [
+    '找出原文已有的一个称呼、触碰或未答的问题，接写这两个人下一句真的会说的话。若两档都在递水、关灯、相拥，换成此人从前不敢开口、现在却会自己讨要的一件事。',
     '你是角色卡世界书扩写编辑。下文亲密档案过薄，请在保持阶段标题不变的前提下大幅加厚每一阶段。',
     '每阶段扩写到 ' + AFFECTION_TARGET_CHARS_PER_STAGE.min + '-' + AFFECTION_TARGET_CHARS_PER_STAGE.max + ' 字，补足心理、相处细节、专属记忆点与可演细节。',
     '保留并补实每阶段「突破条件」（进入下一档需发生的里程碑事件）。',
@@ -344,7 +367,7 @@ export function buildArchiveExpandSystemPrompt() {
 }
 
 /**
- * @param {{ charName: string, stageNames: string[], worldbookContent?: string, identity?: string, customBrief?: string, extraNotes?: string }} opts
+ * @param {{ charName: string, stageNames: string[], worldbookContent?: string, identity?: string, customBrief?: string, extraNotes?: string, nsfwEnabled?: boolean }} opts
  */
 export function buildArchiveUserPrompt(opts) {
   var o = opts || {};
@@ -365,6 +388,11 @@ export function buildArchiveUserPrompt(opts) {
   }
   parts.push('阶段表（须全部写出，## 标题与下列完全一致）：\n' + stages.map(function(s, i) {
     return (i + 1) + '. ' + s;
+  }).join('\n'));
+  var scenes = o.nsfwEnabled ? adultAffectionScenes : affectionStageScenes;
+  var examples = stages.filter(function(stage) { return scenes.has(stage); });
+  if (examples.length) parts.push('阶段演法举例（按本卡人物、经历与尺度另写）：\n' + examples.map(function(stage) {
+    return stage + '：' + scenes.get(stage).scene;
   }).join('\n'));
   parts.push('正文开头须含：【读取状态栏/MVU「' + AFFECTION_STATUS_LABEL + '」数值（0-100）；仅采用与当前档位对应的阶段，禁止混用其他阶段】');
   parts.push('每阶段须含「突破条件」段落：进入下一档需发生的里程碑事件（深谈/共历/告白/守护/信任考验/交托的具体化），防止无事件凭空刷档。');

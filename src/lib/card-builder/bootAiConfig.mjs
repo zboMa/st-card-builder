@@ -1,3 +1,5 @@
+import { modelEndpoint, modelWindowKey, resolveModelWindow, validContextWindow } from '../aiConfig/modelMetadata.mjs';
+import {adultConfigSnapshot} from '../adult/configSnapshot.mjs';
 /**
  * 制卡 boot：AI 配置持久化与 window 桥（拆自 browserApp）
  */
@@ -10,6 +12,32 @@ import { setWorldbookEntries, setRegexScripts, setTavernHelperScripts, setCardEx
 
 export function attachBootAiConfig(ctx) {
   var AI_KEY = 'st_v3_builder_ai_config';
+
+  const windowEl = document.getElementById('assistantContextWindow');
+  const hintEl = document.getElementById('assistantWindowHint');
+  let overrides = {};
+  function syncWindow() {
+    const url = apiUrlEl?.value;
+    const model = modelSelEl?.value;
+    const option = modelSelEl?.selectedOptions?.[0];
+    const detected = option?.dataset.endpoint === modelEndpoint(url)
+      ? option.dataset.contextWindow : null;
+    const { manual, automatic, effective } = resolveModelWindow(url, model, overrides, detected);
+    if (modelSelEl) {
+      const previous = modelSelEl.dataset.assistantWindow;
+      modelSelEl.dataset.assistantWindow = String(manual || automatic || '');
+      if (previous !== modelSelEl.dataset.assistantWindow) window.dispatchEvent(new CustomEvent('assistant-window-changed'));
+    }
+    if (windowEl) {
+      windowEl.disabled = !model;
+      windowEl.value = manual || '';
+      windowEl.placeholder = String(automatic || effective);
+    }
+    if (hintEl) hintEl.textContent = model
+      ? (manual ? '手动指定' : automatic ? '接口报告' : '接口未报告，暂按默认值估算') + ' ' + effective.toLocaleString('zh-CN') + ' tokens。按接口和模型保存，留空恢复自动识别。'
+      : '选择模型后可手动指定窗口，留空自动识别。';
+    return validContextWindow(detected);
+  }
 
   function saveAIConfig() {
     var presetList = ctx.panels.aiEngine && ctx.panels.aiEngine.getParsedPresetList
@@ -25,6 +53,8 @@ export function attachBootAiConfig(ctx) {
       url: (document.getElementById('apiUrl') || {}).value || '',
       key: (document.getElementById('apiKey') || {}).value || '',
       model: (document.getElementById('modelSelect') || {}).value || '',
+      modelContextWindow: syncWindow() || 0,
+      modelWindowOverrides: overrides,
       debug: !!(document.getElementById('aiDebugEnable') && document.getElementById('aiDebugEnable').checked),
       assistantAutoApply: !!(document.getElementById('assistantAutoApply') && document.getElementById('assistantAutoApply').checked),
       tagContextChars: document.getElementById('tagContextChars')
@@ -95,52 +125,14 @@ export function attachBootAiConfig(ctx) {
     if (!ctx.state.cardBuilderExtensions || typeof ctx.state.cardBuilderExtensions !== 'object') {
       ctx.state.cardBuilderExtensions = {};
     }
-    ctx.state.cardBuilderExtensions['st-builder.adultConfig'] = {
-      schemaVersion: 1,
-      nsfwEnabled: !!ctx.state.nsfwEnabled,
-      flavorItems: Array.isArray(ctx.state.nsfwFlavorItems)
-        ? ctx.state.nsfwFlavorItems.map(function(it) {
-            return { id: String((it && it.id) || ''), note: String((it && it.note) || '') };
-          }).filter(function(it) { return it.id; })
-        : (ctx.state.nsfwFlavor ? [{ id: ctx.state.nsfwFlavor, note: '' }] : []),
-      postureItems: Array.isArray(ctx.state.eroticPostureItems)
-        ? ctx.state.eroticPostureItems.map(function(it) {
-            return { id: String((it && it.id) || ''), note: String((it && it.note) || '') };
-          }).filter(function(it) { return it.id; })
-        : [],
-      speechItems: Array.isArray(ctx.state.eroticSpeechItems)
-        ? ctx.state.eroticSpeechItems.map(function(it) {
-            return { id: String((it && it.id) || ''), note: String((it && it.note) || '') };
-          }).filter(function(it) { return it.id; })
-        : [],
-      ntlEnabled: !!ctx.state.ntlEnabled,
-      ntlTabooItems: Array.isArray(ctx.state.ntlTabooItems)
-        ? ctx.state.ntlTabooItems.map(function(it) {
-            return { id: String((it && it.id) || ''), note: String((it && it.note) || '') };
-          }).filter(function(it) { return it.id; })
-        : (Array.isArray(ctx.state.ntlTabooTypes) ? ctx.state.ntlTabooTypes.map(function(id) { return { id: String(id), note: '' }; }) : []),
-      worldviewPresetItems: Array.isArray(ctx.state.worldviewPresetItems)
-        ? ctx.state.worldviewPresetItems.map(function(it) {
-            return { id: String((it && it.id) || ''), note: String((it && it.note) || '') };
-          }).filter(function(it) { return it.id; })
-        : [],
-      adultWorldframe: ctx.state.adultWorldframe || '',
-      adultWorldframeForced: ctx.state.adultWorldframeForced || '',
-      corruptionEnabled: !!ctx.state.corruptionEnabled,
-      corruptionPreset: ctx.state.corruptionPreset || '5',
-      corruptionCustomBrief: ctx.state.corruptionCustomBrief || '',
-      corruptionExtraNotes: ctx.state.corruptionExtraNotes || '',
-      corruptionStageNames: Array.isArray(ctx.state.corruptionStageNames) ? ctx.state.corruptionStageNames.slice() : [],
-      corruptionSelectedNames: Array.isArray(ctx.state.corruptionSelectedNames) ? ctx.state.corruptionSelectedNames.slice() : [],
-      corruptionDefaultFemaleOnly: ctx.state.corruptionDefaultFemaleOnly !== false,
-      corruptionSyncStatusBar: ctx.state.corruptionSyncStatusBar !== false,
-    };
+    ctx.state.cardBuilderExtensions['st-builder.adultConfig'] = adultConfigSnapshot(ctx.state);
   }
 
   function loadAIConfig() {
     try {
       var c = JSON.parse(localStorage.getItem(AI_KEY));
       if (!c) return;
+      overrides = c.modelWindowOverrides && typeof c.modelWindowOverrides === 'object' ? { ...c.modelWindowOverrides } : {};
       if (c.url) {
         var apiUrl = document.getElementById('apiUrl');
         if (apiUrl) apiUrl.value = c.url;
@@ -155,8 +147,13 @@ export function attachBootAiConfig(ctx) {
           var em = escapeHtml(c.model);
           modelSel.innerHTML = '<option value="' + em + '">' + em + '</option>';
           modelSel.value = c.model;
+          modelSel.options[0].dataset.endpoint = modelEndpoint(c.url);
+          if (Number.isInteger(c.modelContextWindow) && c.modelContextWindow >= 4096 && c.modelContextWindow <= 2000000) {
+            modelSel.options[0].dataset.contextWindow = String(c.modelContextWindow);
+          }
         }
       }
+      syncWindow();
       var dbg = document.getElementById('aiDebugEnable');
       if (dbg) dbg.checked = !!c.debug;
       var autoApplyEl = document.getElementById('assistantAutoApply');
@@ -280,6 +277,20 @@ export function attachBootAiConfig(ctx) {
   var apiKeyEl = document.getElementById('apiKey');
   var modelSelEl = document.getElementById('modelSelect');
   var dbgEl = document.getElementById('aiDebugEnable');
+  syncWindow();
+  windowEl?.addEventListener('change', () => {
+    if (!modelSelEl?.value) return;
+    const key = modelWindowKey(apiUrlEl?.value, modelSelEl.value);
+    const value = validContextWindow(windowEl.value);
+    if (windowEl.validity.badInput || (windowEl.value && !value)) {
+      ctx.appFeedback({ level: 'warn', message: '上下文窗口请输入 4096 至 2000000 之间的整数。' });
+      syncWindow();
+      return;
+    }
+    if (value) overrides[key] = value;
+    else delete overrides[key];
+    saveAIConfig();
+  });
   if (apiUrlEl) apiUrlEl.addEventListener('input', saveAIConfig);
   if (apiKeyEl) apiKeyEl.addEventListener('input', saveAIConfig);
   if (modelSelEl) modelSelEl.addEventListener('change', function() {

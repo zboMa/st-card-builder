@@ -5,6 +5,7 @@
  * openAddModal 等）已由 adultConfigState.mjs 覆盖为 state 操作，实际不再执行；
  * AI 生成 / 目标候选 / 目录 / 状态栏同步逻辑继续保留。
  */
+import {flavorUsesSlot} from '../../adult/catalogGuide.mjs';
 import {
   normalizeCorruptionConfig,
   resolveStageNames,
@@ -546,7 +547,8 @@ export function attachAdultConfigPanel(ctx, s, panel) {
       var id = String(flavorId || '').trim();
       if (!id) return;
       var items = ctx.panels.adultConfig.readFlavorItemsFromUi();
-      if (items.length >= s.maxFlavorItems()) return;
+      const presets = window.__nsfwFlavorData__?.presets || {};
+      if (flavorUsesSlot(presets[id]) && items.filter(it => flavorUsesSlot(presets[it.id])).length >= s.maxFlavorItems()) return;
       if (items.some(function(it) { return it.id === id; })) return;
       items.push({ id: id, note: String(note || '') });
       ctx.panels.adultConfig.commitFlavorItems(items);
@@ -871,15 +873,22 @@ export function attachAdultConfigPanel(ctx, s, panel) {
         ctx.panels.adultConfig.setAffectionTip('请先启用纯爱线', 'warn');
         return { ok: false, error: 'affection_disabled' };
       }
+      const archiveMode = ctx.state.cardBuilderExtensions?.['st-builder.archiveModes']?.affection;
+      if (archiveMode === 'none') return {ok:false,error:'archive_disabled'};
       var selected = ctx.panels.adultConfig.readSelectedAffectionNames();
       if (!selected.length && Array.isArray(opts.selectedNames)) selected = opts.selectedNames.slice();
       var protagonist = String(ctx.state.charName || '').trim();
       selected = selected.filter(function(n) { return n && n !== protagonist; });
+      if (archiveMode === 'selected' && !selected.length) {
+        ctx.panels.adultConfig.setAffectionTip('请先指定档案人物','warn');
+        return {ok:false,error:'missing_targets'};
+      }
+      if (archiveMode === 'general') selected = [];
       var generalMode = !selected.length;
       if (generalMode) {
         ctx.panels.adultConfig.setAffectionTip('未勾选角色：将生成「亲密档案·通用」（适用于所有/随机角色）', null);
       }
-      ctx.state.affectionSelectedNames = selected.slice();
+      if (!generalMode) ctx.state.affectionSelectedNames = selected.slice();
 
       var apiUrlEl = ctx.$('apiUrl');
       var modelEl = ctx.$('modelSelect');
@@ -931,7 +940,7 @@ export function attachAdultConfigPanel(ctx, s, panel) {
           var entries = Array.isArray(ctx.state.worldbookEntries) ? ctx.state.worldbookEntries.slice() : [];
           entries = upsertWorldbookByComment2(entries, buildAffectionRulesWorldbookEntry(stageNames));
           if (generalMode) {
-            entries = upsertWorldbookByComment2(entries, buildAffectionGeneralArchiveEntry(stageNames));
+            entries = upsertWorldbookByComment2(entries, buildAffectionGeneralArchiveEntry(stageNames, ctx.state.nsfwEnabled));
           }
 
           if (generalMode) {
@@ -982,6 +991,7 @@ export function attachAdultConfigPanel(ctx, s, panel) {
               identity: meta.identity || '',
               customBrief: ctx.state.affectionCustomBrief,
               extraNotes: ctx.state.affectionExtraNotes,
+              nsfwEnabled: ctx.state.nsfwEnabled,
             });
             var aiResp = await ctx.fetchAIContent({
               context: '亲密档案·' + name,
@@ -1077,15 +1087,22 @@ export function attachAdultConfigPanel(ctx, s, panel) {
         ctx.panels.adultConfig.setCorruptionTip('请先启用恶堕进度', 'warn');
         return { ok: false, error: 'corruption_disabled' };
       }
+      const archiveMode = ctx.state.cardBuilderExtensions?.['st-builder.archiveModes']?.corruption;
+      if (archiveMode === 'none') return {ok:false,error:'archive_disabled'};
       var selected = ctx.panels.adultConfig.readSelectedCorruptionNames();
       if (!selected.length && Array.isArray(opts.selectedNames)) selected = opts.selectedNames.slice();
       var protagonist = String(ctx.state.charName || '').trim();
       selected = selected.filter(function(n) { return n && n !== protagonist; });
+      if (archiveMode === 'selected' && !selected.length) {
+        ctx.panels.adultConfig.setCorruptionTip('请先指定档案人物','warn');
+        return {ok:false,error:'missing_targets'};
+      }
+      if (archiveMode === 'general') selected = [];
       var generalMode = !selected.length;
       if (generalMode) {
         ctx.panels.adultConfig.setCorruptionTip('未勾选角色：将生成「恶堕档案·通用」（适用于所有/随机女角色）', null);
       }
-      ctx.state.corruptionSelectedNames = selected.slice();
+      if (!generalMode) ctx.state.corruptionSelectedNames = selected.slice();
 
       var apiUrlEl = ctx.$('apiUrl');
       var modelEl = ctx.$('modelSelect');
@@ -1325,13 +1342,13 @@ export function attachAdultConfigPanel(ctx, s, panel) {
       ctx.feedbackFromKind(text, kind);
     },
 
-    generateSystemDigest: async function() {
+    generateSystemDigest: async function(opts = {}) {
       ctx.panels.adultConfig.syncNsfwBlockFromUi();
       // 先写恶堕世界书（总则 + 角色档案，需 AI；未启用/无目标/无 AI 时跳过），
       // 确保随后并入的「恶堕配置摘要」落在最新进度总则上，避免被重建覆盖
       var corr = null;
       try {
-        corr = await ctx.panels.adultConfig.runGenerateCorruptionLore();
+        if (opts.regenerateArchives && ctx.state.corruptionEnabled) corr = await ctx.panels.adultConfig.runGenerateCorruptionLore();
       } catch (err) {
         ctx.panels.adultConfig.setCorruptionTip(String(err.message || err), 'err');
       }
@@ -1341,7 +1358,7 @@ export function attachAdultConfigPanel(ctx, s, panel) {
       // 纯爱线对称：先写亲密世界书（总则 + 角色档案），再把配置摘要并入「亲密关系总则」
       var aff = null;
       try {
-        aff = await ctx.panels.adultConfig.runGenerateAffectionLore();
+        if (opts.regenerateArchives && ctx.state.affectionEnabled) aff = await ctx.panels.adultConfig.runGenerateAffectionLore();
       } catch (err) {
         ctx.panels.adultConfig.setAffectionTip(String(err.message || err), 'err');
       }
@@ -1349,26 +1366,31 @@ export function attachAdultConfigPanel(ctx, s, panel) {
         return { ok: false, reason: 'affection_aborted' };
       }
       var cfg = window.__getNsfwConfig__ ? window.__getNsfwConfig__() : {};
-      if (!hasMeaningfulSystemDigest(cfg)) {
-        if (corr && corr.ok) {
-          ctx.panels.adultConfig.setSystemDigestTip('已生成恶堕世界书；当前无可固化的体系内容，未写总纲', 'ok');
+      if (!hasMeaningfulSystemDigest(cfg) && !ctx.state.worldbookEntries?.some(isAdultDigestEntry)) {
+        if (corr?.ok || aff?.ok) {
+          ctx.panels.adultConfig.setSystemDigestTip('已生成进度档案；当前无可固化的体系内容，未写总纲', 'ok');
           return { ok: true, corruptionOnly: true };
         }
         ctx.panels.adultConfig.setSystemDigestTip('尚未配置可固化的体系（世界观/载体/口味/姿势/话风/NTL），请先在上方选择', 'warn');
         return { ok: false, reason: 'empty' };
       }
       var entries = buildAdultSystemDigest(cfg);
-      if (!entries.length) {
-        if (corr && corr.ok) {
-          ctx.panels.adultConfig.setSystemDigestTip('已生成恶堕世界书；无可固化的体系内容，未写总纲', 'ok');
+      if (!entries.length && !ctx.state.worldbookEntries?.some(isAdultDigestEntry)) {
+        if (corr?.ok || aff?.ok) {
+          ctx.panels.adultConfig.setSystemDigestTip('已生成进度档案；无可固化的体系内容，未写总纲', 'ok');
           return { ok: true, corruptionOnly: true };
         }
         ctx.panels.adultConfig.setSystemDigestTip('无可固化的体系内容', 'warn');
         return { ok: false, reason: 'empty' };
       }
-      entries = mergeCorruptionConfigNote(entries, cfg);
-      entries = mergeAffectionConfigNote(entries, cfg);
-      ctx.state.worldbookEntries = upsertSystemDigestEntries(ctx.state.worldbookEntries || [], entries);
+      const selectedSlots = opts.slots ? new Set(opts.slots) : null;
+      if (selectedSlots) entries = entries.filter(entry => selectedSlots.has(entry.ownerSlot));
+      const slots = new Set(entries.map(entry => entry.ownerSlot));
+      const keep = (ctx.state.worldbookEntries || []).filter(entry => !isAdultDigestEntry(entry) || (selectedSlots && !selectedSlots.has(entry.ownerSlot)) || slots.has(entry.ownerSlot));
+      let updated = upsertSystemDigestEntries(keep,entries);
+      if (corr?.ok) updated = mergeCorruptionConfigNote(updated,cfg);
+      if (aff?.ok) updated = mergeAffectionConfigNote(updated,cfg);
+      ctx.state.worldbookEntries = updated;
       ctx.save();
       if (ctx.panels.worldbook && ctx.panels.worldbook.renderEntriesList) {
         ctx.panels.worldbook.renderEntriesList();

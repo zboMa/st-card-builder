@@ -16,7 +16,7 @@
 |---|---|
 | `browserApp.mjs` | boot 入口 |
 | `fieldValidation.mjs` | 字段字典与 JSON 校验 |
-| `bootAiConfig.mjs` | AI 配置持久化与 `window.__*` 桥 |
+| `bootAiConfig.mjs` | AI 配置持久化与 `window.__*` 桥。助手窗口手动值按接口和模型保存在本地配置的 `modelWindowOverrides`，清空恢复自动识别，范围 4,096 至 2,000,000 tokens。详见[助手预算](./assistant.md#上下文预算) |
 | `state.mjs` | 状态工厂、`buildCardJSONFromDraft`、标签/WB 工具 |
 | `stateMachine.mjs` | 草稿 CRUD + debounce（落盘经 `draftsStore` → IndexedDB） |
 | `../draftsStore.mjs` | 卡草稿 IDB 唯一权威（内存缓存） |
@@ -139,4 +139,4 @@
 ## 相关
 
 - NSFW 入口：[`../domains/nsfw-ntl.md`](../domains/nsfw-ntl.md)
-- 助手：[`assistant.md`](./assistant.md)
+- 助手：[`assistant.md`](./assistant.md)。字段、开场及世界书的助手预览可传入同任务的卡面副本 `projectedState`。应用与撤销只针对当前实际卡片，按差异及持久化回执校验。

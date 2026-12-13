@@ -87,7 +87,7 @@
 
 ## 埋点与趋势
 
-- 用户端：`src/lib/track.mjs` `track(name, extra)` → POST `/api/data/event`（fire-and-forget，静默失败）。
+- 用户端的 `src/lib/track.mjs` 通过 `track(name, extra)` 上报 `POST /api/data/event`，失败时静默处理。页面访问事件仅在页面可见且存在本地登录标记时发送，服务端仍校验实际会话。
 - 管理端：`GET /api/admin/reports/trends?days=N` 按日聚合事件/注册/新卡；仪表盘折线展示。
 - 事件落在 `stcb-admin` 的 `event/` 文档，量大会膨胀，建议趋势任务定期清理（未来由调度器补充）。
 

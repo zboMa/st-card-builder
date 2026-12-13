@@ -130,7 +130,7 @@ npm install
 npm run dev
 ```
 
-默认开发地址为 `http://localhost:4321`。
+默认开发地址为 `http://127.0.0.1:18826/`。本地 API 和数据库的启动步骤见[本地启动](docs/systems/cloud-sync.md#本地启动)。
 
 ## 构建
 
@@ -178,7 +178,7 @@ npm run build          # 静态构建
 
 ```bash
 npm install
-npm run dev            # http://localhost:4321
+npm run dev            # http://127.0.0.1:18826/
 ```
 
 ### 可选：云同步（Node + CouchDB + PouchDB）

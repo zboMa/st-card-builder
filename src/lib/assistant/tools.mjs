@@ -23,6 +23,8 @@
  * }>}
  */
 export const ASSISTANT_TOOLS = [
+  { name: 'plan_card_work', title: '安排创作步骤', kind: 'meta', risk: 'none', summary: '多项创作先列本次授权的具体成果，每项一个工具，按依赖顺序排列。只更新计划，不写卡。', argsHint: '{steps:[{label,tool}]}' },
+  { name: 'review_card', title: '检查卡片与开场', kind: 'read', risk: 'none', summary: '检查本卡和任务草稿中的人物、配置、重复开场及状态初值，给出试聊检查项', argsHint: '{}' },
   // —— 只读 ——
   { name: 'get_character_fields', title: '读取角色设定', kind: 'read', risk: 'none', summary: '读取角色设定字段', argsHint: '{}' },
   { name: 'get_character_summary', title: '角色摘要', kind: 'read', risk: 'none', summary: '角色摘要（截断长文本）', argsHint: '{ maxLen? }' },
@@ -33,6 +35,9 @@ export const ASSISTANT_TOOLS = [
   { name: 'get_export_preview', title: '导出预览', kind: 'read', risk: 'none', summary: '导出 JSON 结构预览（不下载）', argsHint: '{ maxChars? }' },
   { name: 'export_card_check', title: '导出结构校验', kind: 'read', risk: 'none', summary: '校验当前卡可导出结构（不触发下载）', argsHint: '{}' },
   { name: 'search_card_content', title: '搜索卡片内容', kind: 'read', risk: 'none', summary: '在角色/世界书中搜索', argsHint: '{ query, limit? }' },
+  { name: 'search_card_history', title: '搜索卡片对话历史', kind: 'read', risk: 'none', summary: '按关键词搜索当前卡助手历史消息', argsHint: '{ query, limit? }' },
+  { name: 'get_card_history', title: '读取卡片历史消息', kind: 'read', risk: 'none', summary: '按消息 ID 读取当前卡助手历史消息', argsHint: '{ messageId }' },
+  { name: 'search_card_memory', title: '搜索卡片记忆', kind: 'read', risk: 'none', summary: '搜索当前卡助手记忆', argsHint: '{ query, limit? }' },
   { name: 'search_novel_passages', title: '检索小说片段', kind: 'read', risk: 'none', summary: '混合检索小说原文片段', argsHint: '{ query, limit?, budget? }' },
   { name: 'list_novel_entities', title: '实体列表', kind: 'read', risk: 'none', summary: '知识库实体列表', argsHint: '{ type?, query? }' },
   { name: 'get_novel_entity', title: '实体详情', kind: 'read', risk: 'none', summary: '单条知识库实体', argsHint: '{ target|{id|name|titleMatch} }' },
@@ -44,14 +49,14 @@ export const ASSISTANT_TOOLS = [
   { name: 'get_engine_options', title: '读取引擎选项', kind: 'read', risk: 'none', summary: '读取 AI 引擎非密钥选项', argsHint: '{}' },
   { name: 'get_prompt_ids', title: '提示词配置列表', kind: 'read', risk: 'none', summary: '提示词配置 id 列表（只读）', argsHint: '{}' },
   { name: 'get_adult_config', title: '读取世界与限定', kind: 'read', risk: 'none', summary: '读取卡级「世界与限定」（世界观预设/框架/口味/表达层/NTL/恶堕）', argsHint: '{}' },
-  { name: 'get_adult_catalog', title: '目录分组检索', kind: 'read', risk: 'none', summary: '按需取「世界与限定」目录分组与 id/摘要（省 system token）', argsHint: '{ kinds?, groups?, query?, withSummary? }' },
+  { name: 'get_adult_catalog', title: '目录分组检索', kind: 'read', risk: 'none', summary: '按分类、精确分组或空格分隔的关键词搜索。默认20项，下一页传 nextOffset 给 offset，按 id 或 ids 查摘要', argsHint: '{ kinds?: flavors/postures/speeches/ntl/worldframes/worldviews, groups?, query?, id?, ids?, withSummary?, offset?, limit? }' },
   { name: 'novel_list_outputs', title: '小说产出摘要', kind: 'read', risk: 'none', summary: '小说各模块产出摘要（人物/世界书/文风/实体）', argsHint: '{}' },
 
   // —— 写入（小改 auto / 大改 confirm）——
   { name: 'update_character_fields', title: '更新角色字段', kind: 'write', risk: 'auto', summary: '只改角色名、世界书名、标签等短字段；场景契约和作者注释用 expand_character_field', argsHint: '{ fields:{charName?,wbName?,tags?} }' },
   { name: 'replace_character_section', title: '覆盖角色字段', kind: 'write', risk: 'confirm', summary: '不要用来写长文；场景契约和作者注释用 expand_character_field', argsHint: '{ field, content(短) }' },
   { name: 'expand_character_field', title: '重写/扩写角色字段', kind: 'generate', risk: 'confirm', summary: '按字段重写/扩写一篇角色长文；instruction 为本次生成提示', argsHint: '{ field: charDesc|creatorNotes|..., mode?, instruction }' },
-  { name: 'set_adult_config', title: '更新世界与限定', kind: 'write', risk: 'confirm', summary: '更新卡级「世界与限定」（worldviewPresetItems/框架/口味/表达层/NTL/恶堕等）', argsHint: '{ worldviewPresetItems?, enabled?, flavorItems?, postureItems?, speechItems?, ntlEnabled?, ntlTabooTypes?, adultWorldframeForced?, corruptionEnabled?, ... }' },
+  { name: 'set_adult_config', title: '更新世界与限定', kind: 'write', risk: 'confirm', summary: '更新卡级「世界与限定」（worldviewPresetItems/框架/口味/表达层/NTL/恶堕等）', argsHint: '{ worldviewPresetItems?, enabled?, flavorItems?, postureItems?, speechItems?, ntlEnabled?, ntlTabooItems?, /* 每项 {id,note?,scope?}；scope 可限定 person/partner/opening/place/stage，NTL 可列 knowledge/evidence/outcome/role。先读取原清单，保留未改项与原文证据，推断和改编须说明。 */  adultWorldframeForced?, corruptionEnabled?, ... }' },
   { name: 'create_worldbook_entry', title: '新建世界书', kind: 'write', risk: 'auto', summary: '新建短条目；长正文用 generate_worldbook_entry', argsHint: '{ entry:{ comment, type, content(短), keys?, strategy? } }' },
   { name: 'update_worldbook_entry', title: '更新世界书', kind: 'write', risk: 'auto', summary: '改标题、触发词等短字段；长正文用 rewrite_worldbook_entry 或 expand_worldbook_entry', argsHint: '{ target|{index|comment}, patch:{ comment?, type?, keys?, strategy? } }' },
   { name: 'delete_worldbook_entry', title: '删除世界书', kind: 'write', risk: 'confirm', summary: '删除世界书条目（含清空全部）', argsHint: '{ index|indices|target|{all:true} }' },

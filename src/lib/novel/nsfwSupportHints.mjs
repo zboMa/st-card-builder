@@ -1,6 +1,8 @@
 /**
  * 小说工坊成人/NTL：分步推断、召回增强、口味/禁忌提示（拆自 nsfwSupport）
  */
+import {scopeInstruction,readSelectionNote} from '../adult/selectionScope.mjs';
+import {catalogGuide,flavorUsesSlot,limitFlavorSelection} from '../adult/catalogGuide.mjs';
 import {
   NSFW_FLAVOR_PRESETS,
   NSFWFLAVOR_IDS,
@@ -427,8 +429,7 @@ export function normalizeNsfwFlavorItems(rawItems, legacyFlavorId) {
       out.push({ id: legacy, note: '' });
     }
   }
-  if (out.length > MAX_NSFW_FLAVOR_ITEMS) out = out.slice(0, MAX_NSFW_FLAVOR_ITEMS);
-  return out;
+  return limitFlavorSelection(out, NSFW_FLAVOR_PRESETS, MAX_NSFW_FLAVOR_ITEMS);
 }
 
 /** 主口味 id（首项），兼容旧单字段读取 */
@@ -529,14 +530,19 @@ export function buildNsfwFlavorHintFromItems(items, opts) {
   var focusAll = [];
   var avoidAll = [];
   var lines = [];
+  if (list.length > 1 && list.some(it => Object.keys(readSelectionNote(it.note).scope).length)) {
+    return [scopeInstruction,...list.map(it => buildNsfwFlavorHintFromItems([it],opts))].join('\n');
+  }
+  lines.push(scopeInstruction);
   var collected = collectFlavorEnrichment(list, presets);
+  const primaryItem = list.find(it => presets[it.id] && flavorUsesSlot(presets[it.id]));
 
   if (list.length === 1) {
     var f0 = presets[list[0].id];
     if (!f0) return '';
-    lines.push('\n【NSFW 口味·' + f0.label + '·丰满写作规范】');
+    lines.push('\n【NSFW 口味·' + catalogGuide('flavor',f0).label + '·丰满写作规范】');
   } else {
-    lines.push('\n【NSFW 口味组合·丰满写作规范】（首项为主调色盘）');
+    lines.push('\n【NSFW 口味组合·丰满写作规范】（首个占槽口味为主调色盘，题材另列）');
   }
   if (opts.intro) lines.push(opts.intro);
 
@@ -545,8 +551,8 @@ export function buildNsfwFlavorHintFromItems(items, opts) {
     if (!f) return;
     var notePart = it.note ? ('；用户补充：' + it.note) : '';
     lines.push((idx + 1) + '. ' + f.label + '：' + f.description + notePart
-      + (idx === 0 ? '（主调色盘）' : '（叠加）'));
-    if (f.writingGuide) lines.push('   写法：' + f.writingGuide);
+      + (it === primaryItem ? '（主调色盘）' : '（叠加）'));
+    if (f.writingGuide) lines.push('【写作指南】' + f.writingGuide);
     (f.focus || []).forEach(function(x) {
       if (!focusSeen[x]) { focusSeen[x] = true; focusAll.push(x); }
     });
@@ -555,7 +561,7 @@ export function buildNsfwFlavorHintFromItems(items, opts) {
     });
   });
 
-  var primary = presets[list[0].id];
+  var primary = primaryItem && presets[primaryItem.id];
   if (primary && primary.palette) {
     var p = primary.palette;
     lines.push('主调色盘参考：温度=' + p.temperature + ' | 触感=' + p.texture
@@ -570,10 +576,6 @@ export function buildNsfwFlavorHintFromItems(items, opts) {
     lines.push('- ' + lab);
   });
 
-  if (collected.writingGuides.length) {
-    lines.push('【写作指南】');
-    collected.writingGuides.forEach(function(g) { lines.push('- ' + g); });
-  }
   if (focusAll.length) lines.push('重点标签：' + focusAll.join(' / '));
   var avoidMerged = avoidAll.concat(collected.antiPatterns || []);
   if (avoidMerged.length) lines.push('禁止/避免：' + avoidMerged.join(' / '));

@@ -11,6 +11,8 @@ import { applyGreetingInitChange, baselineLeavesFromEntries } from '../src/lib/m
 
 /** 每个工具的最小合法参数（executeConfirmed 直跑，绕过 confirm） */
 const TOOL_MIN_ARGS = {
+  plan_card_work: { steps: [{ label: '开场', tool: 'expand_greeting' }] },
+  review_card: {},
   get_character_fields: {},
   get_character_summary: {},
   get_worldbook_list: {},
@@ -20,6 +22,9 @@ const TOOL_MIN_ARGS = {
   get_export_preview: {},
   export_card_check: {},
   search_card_content: { query: '测' },
+  search_card_history: { query: '测' },
+  get_card_history: { messageId: 'm1' },
+  search_card_memory: { query: '测' },
   search_novel_passages: { query: '林' },
   list_novel_entities: {},
   get_novel_entity: { target: { id: 'e1' } },
@@ -156,6 +161,11 @@ function createFullMockBridge(seed) {
 
   return {
     state: state,
+    searchCardHistory: async function() { return [{ id: 'm1', text: '测试' }]; },
+    getCardHistory: async function(id) { return id === 'm1' ? { id: id, text: '测试' } : null; },
+    searchCardMemory: async function() { return [{ id: 'memory1', text: '已确认约束' }]; },
+    planCardWork: steps => ({ steps }),
+    reviewCard: () => ({ issues: [] }),
     getCharacter: function() {
       return Object.assign({}, state.character, {
         altGreetings: (state.character.altGreetings || []).slice(),

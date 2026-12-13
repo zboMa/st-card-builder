@@ -291,8 +291,31 @@ export function attachCardManagerCrud(ctx, s, panel) {
       if (!dlg) return { ok: false, cancelled: true };
       deleteStories = !!(dlg.checks && dlg.checks.deleteStories);
     }
-    var result = ctx.sm.deleteDraft(id);
-    if (!result.ok) return result;
+    var archiveDelete;
+    try {
+      var assistantArchive = await import('../../assistant/archive.mjs');
+      archiveDelete = await assistantArchive.prepareAssistantArchiveDelete(id);
+    } catch (eArchive) {
+      console.error('[assistant] local archive delete reservation failed', eArchive);
+      return { ok: false, error: '助手档案无法安全删除，卡片未删除', cause: eArchive };
+    }
+    var result;
+    try {
+      result = ctx.sm.deleteDraft(id);
+    } catch (eDraft) {
+      await archiveDelete.rollback().catch(function() {});
+      throw eDraft;
+    }
+    if (!result.ok) {
+      await archiveDelete.rollback();
+      return result;
+    }
+    try {
+      await archiveDelete.commit();
+    } catch (eCommit) {
+      console.error('[assistant] local archive cleanup failed after card deletion', eCommit);
+      throw new Error('卡片已删除，但助手档案清理失败；档案已锁定等待恢复', { cause: eCommit });
+    }
 
     // Clean up IndexedDB：工坊始终删；Story 按勾选
     s.ensureIdbReady().then(function () {
@@ -304,15 +327,7 @@ export function attachCardManagerCrud(ctx, s, panel) {
     import('../../idbStore.mjs').then(function(idb) {
       return idb.idbDeleteJson('novelRagV1:card:' + id);
     }).catch(function() {});
-    // 助手会话 / 撤销快照随卡删除（本地）
-    try {
-      import('../../assistant/session.mjs').then(function(sess) {
-        try {
-          localStorage.removeItem(sess.assistantSessionKeyFor(id));
-          localStorage.removeItem(sess.assistantSnapshotKeyFor(id));
-        } catch (eS) { /* ignore */ }
-      }).catch(function() {});
-    } catch (eSess) { /* ignore */ }
+    // Assistant archive and legacy snapshots were removed before the draft deletion commit.
     if (deleteStories) {
       import('../../storyStudio/idb.mjs').then(function(storyIdb) {
         return storyIdb.deleteAllStoriesForCard(id);

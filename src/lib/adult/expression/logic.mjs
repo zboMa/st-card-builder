@@ -1,3 +1,5 @@
+import {scopeInstruction} from '../selectionScope.mjs';
+import {catalogGuide} from '../catalogGuide.mjs';
 /**
  * 表达层：姿势语言 + 情趣话风（多选、不占口味槽）
  * 边界：禁止儿童性化；其余成人合意写法由条目自身写清。
@@ -10,6 +12,8 @@ export var EXPRESSION_GUIDE_MIN = 175;
 export var EXPRESSION_GUIDE_MAX = 250;
 export var EXPRESSION_SUMMARY_MIN = 12;
 export var EXPRESSION_SUMMARY_MAX = 28;
+
+export const speechExampleInstruction = '代表句示范人物怎样开口。根据在场人物、身体、称谓、当下意愿和用户备注改写台词。多选时以当前场景适用的话风为主。';
 
 export function normalizeExpressionItems(raw) {
   if (!Array.isArray(raw)) return [];
@@ -41,13 +45,18 @@ export function buildExpressionHintFromItems(items, presets, opts) {
   var kindLabel = opts.kind === 'speech' ? '情趣话风' : '姿势语言';
   var lines = [];
   lines.push('\n【表达层·' + kindLabel + '】（与口味叠加；不替代 Limits / 安全词）');
+  lines.push(scopeInstruction);
+  if (opts.kind === 'speech') lines.push(speechExampleInstruction);
   if (opts.intro) lines.push(String(opts.intro));
   list.forEach(function(it, idx) {
     var p = presets[it.id];
-    var lab = (p && p.label) || it.id;
+    var lab = p ? catalogGuide(opts.kind,p).label : it.id;
     var sm = (p && p.summary) || '';
     lines.push((idx + 1) + '. ' + lab + (sm ? ' — ' + sm : ''));
-    if (p && p.description) lines.push('   质地：' + String(p.description).slice(0, 220) + (p.description.length > 220 ? '…' : ''));
+    if (p && p.description) {
+      if (opts.kind === 'posture') lines.push('   姿势与接触：' + p.description);
+      else lines.push('   人物话风：' + p.description);
+    }
     if (p && p.writingGuide) lines.push('   写法：' + String(p.writingGuide).slice(0, 260) + (p.writingGuide.length > 260 ? '…' : ''));
     if (it.note) lines.push('   用户补充：' + it.note);
   });

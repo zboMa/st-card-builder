@@ -39,6 +39,10 @@ export function createExecutorExecute(bridge, snaps, helpers) {
       if (!skipSnap && snaps.pushSnapshot) snaps.pushSnapshot(bridge.captureSnapshot());
     }
     switch (toolName) {
+      case 'plan_card_work':
+        return bridge.planCardWork ? ok(bridge.planCardWork(a.steps)) : fail('当前环境未提供创作计划');
+      case 'review_card':
+        return bridge.reviewCard ? ok(bridge.reviewCard()) : fail('当前环境未提供整卡检查');
       case 'get_character_fields':
         return ok(bridge.getCharacter());
       case 'get_character_summary': {
@@ -112,6 +116,16 @@ export function createExecutorExecute(bridge, snaps, helpers) {
         return ok(bridge.getExportPreview(a));
       case 'search_card_content':
         return ok({ hits: searchCard(a.query, a.limit) });
+      case 'search_card_history':
+        if (!bridge.searchCardHistory || !String(a.query || '').trim()) return fail('请提供历史检索词');
+        return ok({ hits: await bridge.searchCardHistory(a.query, a.limit) });
+      case 'get_card_history': {
+        const historyRow = bridge.getCardHistory && a.messageId ? await bridge.getCardHistory(a.messageId) : null;
+        return historyRow ? ok(historyRow) : fail('没有找到可送模的当前卡历史。');
+      }
+      case 'search_card_memory':
+        if (!bridge.searchCardMemory || !String(a.query || '').trim()) return fail('请提供记忆检索词');
+        return ok({ hits: await bridge.searchCardMemory(a.query, a.limit) });
       case 'search_novel_passages': {
         if (!bridge.searchNovelPassages) return fail('小说检索桥接未就绪');
         return ok(await bridge.searchNovelPassages(a.query, a));
@@ -721,6 +735,9 @@ export function createExecutorExecute(bridge, snaps, helpers) {
 
   async function invoke(toolName, args, options) {
     var opts = options || {};
+    if (opts.requireExplicitApproval && redirectLongFormCall(toolName, args)) {
+      return fail('此请求需拆分成可单独预览的操作后再确认。');
+    }
     var redirected = redirectLongFormCall(toolName, args);
     var followup = '';
     if (redirected) {
@@ -742,6 +759,19 @@ export function createExecutorExecute(bridge, snaps, helpers) {
     var risk = classifyToolRisk(toolName, args);
     var preview = buildChangePreview(toolName, args);
     if (followup) preview += '\n随后：' + followup;
+
+    if (opts.requireExplicitApproval && meta.kind !== 'read' && meta.kind !== 'meta' && risk !== 'none' && !opts.forceApply) {
+      return {
+        ok: true,
+        risk: 'confirm',
+        pendingConfirm: true,
+        tool: toolName,
+        args: args || {},
+        preview: preview,
+        followup: followup,
+        message: '此操作必须由用户明确确认后才能应用。',
+      };
+    }
 
     if (risk === 'none' || risk === 'auto' || opts.forceApply) {
       var result = withFollowup(await executeConfirmed(toolName, args), followup);

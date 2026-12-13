@@ -17,6 +17,9 @@ import {
 } from '../../affectionProgress.mjs';
 import { normalizeWorldviewPresetItems, primaryWorldviewPresetId } from '../../presets/worldviews/index.mjs';
 import { formatAdultModeLine } from '../../assistant/generationContext.mjs';
+import {digestChanges,buildAdultSystemDigest,isSystemDigestEntry,sceneDigestConfig} from '../../adult/systemDigest.mjs';
+import {readSelectionNote,writeSelectionNote} from '../../adult/selectionScope.mjs';
+import {engineTryAllowed,withActionScope} from '../../actionEngine/helpers.mjs';
 import { buildAdultCanonDigest } from '../../adult/canon.mjs';
 import { setCardKeys } from '../../store/cardStore.mjs';
 import { adultUiStore, setAdultBusy } from '../../store/adultStore.mjs';
@@ -54,11 +57,24 @@ export function installAdultConfigBridge(ctx, s, panel) {
 
   var adultApi = {
     buildView: buildView,
+    trialEntries(entries,scene) {
+      const cfg = sceneDigestConfig(window.__getNsfwConfig__(),scene);
+      return [...entries.filter(e => !isSystemDigestEntry(e)),...buildAdultSystemDigest(cfg)];
+    },
+    digestPreview() {
+      return digestChanges(ctx.state.worldbookEntries,buildAdultSystemDigest(window.__getNsfwConfig__()));
+    },
+    setArchiveMode(kind,mode) {
+      if (!['corruption','affection'].includes(kind) || !['none','general','selected'].includes(mode)) return;
+      if (!engineTryAllowed('card.adult.configure').ok) return;
+      const ext = ctx.state.cardBuilderExtensions || {};
+      ctx.state.cardBuilderExtensions = {...ext,'st-builder.archiveModes':{...ext['st-builder.archiveModes'],[kind]:mode}};
+      ctx.save();
+      commitUi();
+    },
     addView: addView,
     previewAddItem: previewAddItem,
-    initSelections: function () {
-      if (panel.initSelections) panel.initSelections();
-    },
+
 
     toggle: async function (kind, on) {
       if (kind === 'nsfw') {
@@ -82,6 +98,8 @@ export function installAdultConfigBridge(ctx, s, panel) {
         if (!(await s.confirmAdultOp(onCorr
           ? '启用恶堕进度线？将显示阶段与档案生成配置。'
           : '关闭恶堕进度线？已生成内容仍保留在世界书中。'))) return false;
+        if (onCorr && !ctx.state.cardBuilderExtensions?.['st-builder.archiveModes']?.corruption)
+          adultApi.setArchiveMode('corruption',ctx.state.corruptionSelectedNames?.length ? 'selected' : 'none');
         ctx.state.corruptionEnabled = onCorr;
         if (onCorr && !ctx.state.nsfwEnabled) ctx.state.nsfwEnabled = true;
         panel.syncCorruptionBlockFromUi();
@@ -92,6 +110,8 @@ export function installAdultConfigBridge(ctx, s, panel) {
         if (!(await s.confirmAdultOp(onAff
           ? '启用纯爱线（亲密度）？将显示档位与档案生成配置。'
           : '关闭纯爱线？已生成内容仍保留在世界书中。'))) return false;
+        if (onAff && !ctx.state.cardBuilderExtensions?.['st-builder.archiveModes']?.affection)
+          adultApi.setArchiveMode('affection',ctx.state.affectionSelectedNames?.length ? 'selected' : 'none');
         ctx.state.affectionEnabled = onAff;
         panel.syncAffectionBlockFromUi();
         return true;
@@ -192,7 +212,7 @@ export function installAdultConfigBridge(ctx, s, panel) {
       if (kind === 'posture' || kind === 'speech') return panel.moveExpressionItem(kind, idx, delta);
     },
     setNote: function (kind, idx, note) {
-      panel.setNoteByKind(kind, idx, note);
+      if (engineTryAllowed('card.adult.configure').ok) panel.setNoteByKind(kind, idx, note);
     },
     openAddModal: function (kind) {
       panel.openAddModal(kind);
@@ -217,10 +237,12 @@ export function installAdultConfigBridge(ctx, s, panel) {
         setAdultBusy('');
       }
     },
-    generateDigest: async function () {
+    generateDigest: async function (opts) {
+      if (!engineTryAllowed('card.adult.digest').ok) return;
+      if (adultUiStore.get().busy) return;
       setAdultBusy('digest');
       try {
-        return await panel.generateSystemDigest();
+        return await withActionScope('card.adult.digest',() => panel.generateSystemDigest(opts));
       } finally {
         setAdultBusy('');
       }
@@ -273,8 +295,14 @@ export function installAdultConfigBridge(ctx, s, panel) {
   };
 
   window.__setNsfwConfig__ = function (cfg) {
-    cfg = cfg || {};
-    if (typeof cfg.enabled === 'boolean') ctx.state.nsfwEnabled = cfg.enabled;
+    cfg = {...cfg};
+    for (const key of ['flavorItems','postureItems','speechItems','ntlTabooItems']) {
+      if (Array.isArray(cfg[key])) cfg[key] = cfg[key].map(it => {
+        if (!it?.scope || typeof it.scope !== 'object') return it;
+        return {...it,note:writeSelectionNote(it.scope,readSelectionNote(it.note).note)};
+      });
+    }
+    if (typeof (cfg.enabled ?? cfg.nsfwEnabled) === 'boolean') ctx.state.nsfwEnabled = cfg.enabled ?? cfg.nsfwEnabled;
     if (Array.isArray(cfg.flavorItems)) {
       ctx.state.nsfwFlavorItems = s.normalizeFlavorItems(cfg.flavorItems, cfg.flavor || '');
       ctx.state.nsfwFlavor = ctx.state.nsfwFlavorItems.length ? ctx.state.nsfwFlavorItems[0].id : '';
@@ -353,9 +381,9 @@ export function installAdultConfigBridge(ctx, s, panel) {
     }
     if (typeof cfg.affectionSyncStatusBar === 'boolean') ctx.state.affectionSyncStatusBar = cfg.affectionSyncStatusBar;
     if (ctx.state.corruptionEnabled && !ctx.state.nsfwEnabled) ctx.state.nsfwEnabled = true;
+    if (typeof window.__persistAiConfig__ === 'function') window.__persistAiConfig__();
     ctx.save();
     commitUi();
-    if (typeof window.__persistAiConfig__ === 'function') window.__persistAiConfig__();
     window.dispatchEvent(new CustomEvent('nsfw-config-changed', { detail: window.__getNsfwConfig__() }));
     window.dispatchEvent(new CustomEvent('worldview-presets-changed', {
       detail: { items: s.ensureWorldviewPresetItemsOnState().slice() },
@@ -430,7 +458,7 @@ export function installAdultConfigBridge(ctx, s, panel) {
     };
   };
 
-  if (panel.initSelections) panel.initSelections();
+
 
   return adultApi;
 }

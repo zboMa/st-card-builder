@@ -21,7 +21,7 @@ import {
   isCloudEnabled,
 } from './cloudStoreShared.mjs';
 import { attachContentRevToDraft, collectSyncBaseline } from './contentRev.mjs';
-import { assistantSessionKeyFor } from '../assistant/session.mjs';
+import { readAssistantBundle, hydrateAssistantBundle } from '../assistant/archive.mjs';
 
 export async function buildLocalCardBundle(cardId) {
   var id = String(cardId || '').trim();
@@ -31,11 +31,7 @@ export async function buildLocalCardBundle(cardId) {
   var ragRec = await idbGetJson('novelRagV1:card:' + id).catch(function() { return null; });
   var avatarMod = await import('../avatarIdb.mjs');
   var avatar = await avatarMod.readActiveAvatarPartsForCloud(id, draft);
-  var assistantRec = null;
-  try {
-    var raw = window.localStorage.getItem(assistantSessionKeyFor(id));
-    if (raw) assistantRec = JSON.parse(raw);
-  } catch (eA) { assistantRec = null; }
+  var assistantRec = await readAssistantBundle(id);
   return {
     card: draft,
     avatar: avatar,
@@ -80,14 +76,9 @@ export async function hydrateCardBundleToLocal(bundle) {
     await idbSetJson('novelRagV1:card:' + id, ragData);
   }
 
-  // 助手会话随卡返回：写回该卡会话键（不影响当前 UI 正在编辑的会话）
+  // Cloud bundles carry the recent assistant-session projection only. Never replace local history.
   if (bundle.assistant != null) {
-    try {
-      window.localStorage.setItem(
-        assistantSessionKeyFor(id),
-        JSON.stringify(bundle.assistant)
-      );
-    } catch (eA) { /* quota / privacy */ }
+    await hydrateAssistantBundle(id, bundle.assistant);
   }
 
   emit('bundle-hydrated', { cardId: id });

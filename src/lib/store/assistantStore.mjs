@@ -9,6 +9,17 @@ import { atom } from 'nanostores';
 export function defaultAssistantView() {
   return {
     mode: 'assistant',
+    cardId: '',
+    cardName: '',
+    references: [],
+    historyHasMore: false,
+    historyLoading: false,
+    historyJump: null,
+    savedDraftCount: 0,
+    work: null,
+    preferences: '',
+    review: null,
+    assistantOverlay: { open: false, kind: 'history', query: '', items: [], loading: false, error: '' },
     busy: false,
     canSend: false,
     status: '',

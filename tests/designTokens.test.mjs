@@ -117,8 +117,9 @@ describe('design tokens (Nocturne Atelier)', function() {
     const panel = readAssistantPanelSources(root);
     assert.match(panel, /btn-icon--primary assistant-btn-action/);
     assert.match(panel, /id="assistantActionBtn"/);
-    assert.match(panel, /btn-icon assistant-btn-clear/);
-    assert.match(panel, /btn-icon assistant-btn-undo/);
+    assert.match(panel, /assistant-btn-quick/);
+    assert.match(panel, /assistant-btn-rag-preview/);
+    assert.match(panel, /assistant-btn-undo/);
     assert.match(panel, /composer-bar/);
     assert.match(panel, /syncActionBtn/);
     assert.match(panel, /window\.__assistantPanel__\s*=\s*\{/);

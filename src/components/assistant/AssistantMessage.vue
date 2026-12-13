@@ -1,4 +1,6 @@
 <script setup>
+import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
+
 defineProps({
   message: { type: Object, required: true },
 });
@@ -7,8 +9,13 @@ defineEmits(['rag', 'retry', 'reroll']);
 </script>
 
 <template>
-  <div v-if="message.kind === 'user'" class="assistant-msg-wrap assistant-msg-wrap--user">
-    <div class="assistant-msg assistant-msg--user">{{ message.text }}</div>
+  <div v-if="message.kind === 'user'" class="assistant-msg-wrap assistant-msg-wrap--user" :data-message-id="message.id">
+    <div class="assistant-msg assistant-msg--user">
+      <span>{{ message.text }}</span>
+      <span v-if="message.references && message.references.length" class="assistant-msg-references" aria-label="引用的卡面内容">
+        <button v-for="(ref, index) in message.references" :key="ref.id || ref.kind + ':' + ref.field + ':' + ref.index + ':' + index" type="button" class="btn-inline" @click="assistantApi.locateTarget(ref)">{{ ref.label }} · 定位</button>
+      </span>
+    </div>
     <div class="assistant-msg-actions">
       <button
         type="button"
@@ -26,7 +33,7 @@ defineEmits(['rag', 'retry', 'reroll']);
     </div>
   </div>
 
-  <div v-else class="assistant-msg-wrap assistant-msg-wrap--assistant">
+  <div v-else class="assistant-msg-wrap assistant-msg-wrap--assistant" :data-message-id="message.id">
     <div
       class="assistant-msg assistant-msg--assistant"
       :class="{ 'assistant-msg--error': message.error }"

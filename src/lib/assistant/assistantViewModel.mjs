@@ -33,6 +33,37 @@ export function formatToolArgs(args) {
   }
 }
 
+export function formatAssistantChangeValue(value) {
+  if (value == null || value === '') return '（空）';
+  if (Array.isArray(value)) return value.map(function (item) { return formatAssistantChangeValue(item); }).join('、');
+  if (!value || typeof value !== 'object') return String(value);
+  var labels = {
+    comment: '标题', displayName: '显示名', content: '正文', keys: '触发词', strategy: '策略',
+    position: '插入位置', depth: '深度', role: '角色', order: '顺序', prob: '概率', enabled: '启用',
+    constant: '常驻', selective: '可选', vectorized: '向量化',
+  };
+  var keys = Object.keys(value);
+  if (!keys.length) return '（空）';
+  return keys.map(function (key) {
+    var item = value[key];
+    var text = item && typeof item === 'object' ? JSON.stringify(item, null, 2) : String(item == null ? '' : item);
+    return (labels[key] || key) + '：' + text;
+  }).join('\n');
+}
+
+function normalizeAssistantChange(change) {
+  var copied = Object.assign({}, change);
+  if (copied.targetRef) copied.target = copied.targetRef;
+  else if (!copied.target || typeof copied.target !== 'object') copied.target = null;
+  copied.beforeText = formatAssistantChangeValue(copied.before);
+  copied.afterText = formatAssistantChangeValue(copied.after);
+  if (copied.beforeOverrides || copied.afterOverrides) {
+    copied.overridesBeforeText = formatAssistantChangeValue(copied.beforeOverrides);
+    copied.overridesAfterText = formatAssistantChangeValue(copied.afterOverrides);
+  }
+  return copied;
+}
+
 export function shortContextTitle(title) {
   return String(title || '')
     .replace(/（[^）]*）/g, '')
@@ -56,7 +87,13 @@ export function toContextModalView(sections, meta) {
         note: sec.note || '',
         body: sec.body || '',
         children: (sec.children || []).map(function (ch) {
-          return { title: ch.title, tokens: ch.tokens, body: ch.body };
+          return {
+            title: ch.title,
+            tokens: ch.tokens,
+            body: ch.body || '',
+            sourceMessageId: ch.sourceMessageId || '',
+            target: ch.targetRef || (ch.target && typeof ch.target === 'object' ? ch.target : null),
+          };
         }),
       };
     }),
@@ -69,6 +106,17 @@ export function createAssistantMessageCache() {
 
 function buildBaseMessage(m) {
   var id = (m && typeof m === 'object' && m.id) ? String(m.id) : '';
+
+  if (m && m.role === 'tool' && m.assistantChange) {
+    return { kind: 'preview', id: id, assistantChange: Object.assign({}, m.assistantChange, {
+      version: m.versionNumber, groupId: m.groupId, groupSize: m.groupSize,
+      changes: Array.isArray(m.assistantChange.changes) ? m.assistantChange.changes.map(normalizeAssistantChange) : [],
+    }), showRetry: false, showReroll: false };
+  }
+
+  if (m && m.preview) {
+    return { kind: 'preview', id: id, preview: m.preview, showRetry: false, showReroll: false };
+  }
 
   if (m && m.compaction) {
     return {
@@ -89,14 +137,17 @@ function buildBaseMessage(m) {
       id: id,
       tool: {
         displayName: (meta && meta.title) || toolName,
+        readOnly: !!(meta && meta.kind === 'read'),
         risk: risk,
         riskClass: riskBadgeClass(risk),
         summary: toolMessageSummary(m),
         detail: m.detail || m.content || '',
+        errorText: m.errorText || (m.error && typeof m.error === 'string' ? m.error : ''),
         argsText: formatToolArgs(m.toolArgs),
         running: !!m.running,
         error: !!m.error,
         pendingConfirm: !!m.pendingConfirm,
+        targetOptions: Array.isArray(m.targetOptions) ? m.targetOptions.map(function (target) { return Object.assign({}, target); }) : [],
       },
       showRetry: false,
       showReroll: false,
@@ -108,7 +159,18 @@ function buildBaseMessage(m) {
       kind: 'user',
       id: id,
       text: messageContentForDisplay(m),
+      assistantChange: m.assistantChange ? Object.assign({}, m.assistantChange, {
+        changes: Array.isArray(m.assistantChange.changes) ? m.assistantChange.changes.map(function (change) {
+          var copied = Object.assign({}, change);
+          if (copied.targetRef) copied.target = copied.targetRef;
+  else if (!copied.target || typeof copied.target !== 'object') copied.target = null;
+          return copied;
+        }) : [],
+      }) : null,
       hasRag: !!(m.ragPreview && m.ragPreview.ragBody),
+      references: Array.isArray(m.references) ? m.references.map(function (ref) {
+        return { kind: ref.kind || '', id: ref.id || '', key: ref.key || '', label: ref.label || ref.title || '卡面内容', field: ref.field || '', index: Number.isInteger(ref.index) ? ref.index : undefined };
+      }) : [],
       showRetry: false,
       showReroll: false,
     };

@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useStore } from '@nanostores/vue';
 import { assistantStore } from '../../lib/store/assistantStore.mjs';
 import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
@@ -8,15 +8,22 @@ const view = useStore(assistantStore);
 const inputEl = ref(null);
 const quickWrap = ref(null);
 const quickOpen = ref(false);
+const composing = ref(false);
+const references = computed(function () { return Array.isArray(view.value.references) ? view.value.references : []; });
 
 function onInput(e) {
-  assistantApi.setInput(e.target.value);
+  if (!composing.value && !e.isComposing) assistantApi.setInput(e.target.value);
+}
+
+function onCompositionEnd(e) {
+  composing.value = false;
+  onInput(e);
 }
 
 function onKeydown(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing.value && e.keyCode !== 229) {
     e.preventDefault();
-    if (!view.value.busy) assistantApi.primaryAction();
+    if (!view.value.busy && view.value.canSend && !e.repeat) assistantApi.primaryAction();
   }
 }
 
@@ -54,6 +61,12 @@ watch(function () { return view.value.focusNonce; }, function () {
 
 <template>
   <div class="assistant-panel__composer">
+    <div v-if="references.length" class="assistant-composer-references" aria-label="已引用卡面内容">
+      <span v-for="ref in references" :key="ref.key" class="ui-chip">
+        <span class="ui-chip__text">{{ ref.label }}</span>
+        <button type="button" class="ui-chip__remove" :aria-label="'移除引用 ' + ref.label" @click="assistantApi.removeReference(ref.key)">×</button>
+      </span>
+    </div>
     <textarea
       id="assistantInput"
       ref="inputEl"
@@ -62,6 +75,8 @@ watch(function () { return view.value.focusNonce; }, function () {
       placeholder="描述想做的卡或关系，我来帮你配世界观/口味并改设定…"
       :value="view.input"
       @input="onInput"
+      @compositionstart="composing = true"
+      @compositionend="onCompositionEnd"
       @keydown="onKeydown"
     ></textarea>
     <div class="composer-bar assistant-panel__composer-bar">
@@ -120,17 +135,6 @@ watch(function () { return view.value.focusNonce; }, function () {
           @click="assistantApi.undoLastBundle()"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7H5v4"/><path d="M5 11a7 7 0 1 1 2 5.2L5 11z"/></svg>
-        </button>
-        <button
-          type="button"
-          class="btn-icon assistant-btn-clear"
-          id="assistantClearBtn"
-          title="清空会话"
-          aria-label="清空会话"
-          :disabled="view.busy"
-          @click="assistantApi.clearSession()"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M10 11v6M14 11v6"/><path d="M7 7l1 12a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-12"/></svg>
         </button>
         <button
           type="button"

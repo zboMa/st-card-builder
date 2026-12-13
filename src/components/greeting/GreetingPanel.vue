@@ -2,6 +2,7 @@
 import { nextTick, onMounted, ref } from 'vue';
 import { useStore } from '@nanostores/vue';
 import { greetingStore } from '../../lib/store/greetingStore.mjs';
+import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
 import GreetingAltItem from './GreetingAltItem.vue';
 
 const ui = useStore(greetingStore);
@@ -75,6 +76,7 @@ onMounted(() => {
     <div class="form-group">
       <div class="ui-label-row greetings-first-bar">
         <label for="firstMes">主开场白 (First Message)</label>
+        <button type="button" class="btn-inline" @click="assistantApi.referenceTarget({ kind: 'greeting', index: -1 })">引用给助手</button>
         <span id="firstMesTok" class="tok-text" :title="ui.firstMesTokenTitle" aria-live="polite">{{ ui.firstMesTokenText }}</span>
         <button type="button" id="btnPreviewFirstMes" class="btn-alt-action btn-expand-preview" title="预览" aria-label="预览主开场白" @click="api()?.previewMain()">
           <svg class="icon-expand-corners" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

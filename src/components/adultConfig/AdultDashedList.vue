@@ -1,4 +1,5 @@
 <script setup>
+import {scopeFields, storyFields, voiceFields, sceneFields, flavorFields, writeSelectionNote} from '../../lib/adult/selectionScope.mjs';
 defineProps({
   kind: { type: String, required: true },
   rows: { type: Array, default: function () { return []; } },
@@ -50,12 +51,20 @@ defineEmits(['remove', 'move', 'note']);
             @click="$emit('remove', idx)"
           >移除</button>
       </div>
+      <details v-if="kind !== 'worldview'">
+        <summary>作用范围 · {{ Object.values(row.scope || {}).join(' / ') || '全卡' }}</summary>
+        <label v-for="(label,key) in ({...scopeFields,...({ntl:storyFields,speech:voiceFields,posture:sceneFields,flavor:flavorFields}[kind])})" :key="key">
+          {{ label }}
+          <input class="ui-input" data-adult-selection-write :value="row.scope?.[key] || ''" :aria-label="label"
+            @change="$emit('note', idx, writeSelectionNote({...row.scope,[key]:$event.target.value}, row.note))"/>
+        </label>
+      </details>
       <textarea
         :value="row.note"
         rows="1"
         :data-flavor-note="kind === 'flavor' ? idx : null"
         :placeholder="row.notePlaceholder"
-        @change="$emit('note', idx, $event.target.value)"
+        @change="$emit('note', idx, writeSelectionNote(row.scope || {}, $event.target.value))"
       ></textarea>
     </div>
   </div>

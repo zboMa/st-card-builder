@@ -1,4 +1,6 @@
 <script setup>
+import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
+
 defineProps({
   item: { type: Object, required: true },
 });
@@ -22,6 +24,7 @@ defineEmits([
       <span class="alt-greeting-label">{{ item.label }}</span>
       <span class="alt-greeting-tok tok-text" :title="item.tokenTitle">{{ item.tokenText }}</span>
       <div class="alt-greeting-actions">
+        <button type="button" class="btn-inline" @click="assistantApi.referenceTarget({ kind: 'greeting', index: item.index })">引用给助手</button>
         <button
           type="button"
           class="btn-alt-action btn-expand-preview"

@@ -544,6 +544,7 @@ export function createWorldbookShared(ctx) {
   async function generateContextAwareWBEntry(customDirection, stepInfo, signal, contextOpts) {
     if (!stepInfo) stepInfo = '';
     contextOpts = contextOpts || {};
+    var assistantContext = String(contextOpts.assistantContext || '');
     var multi = !!contextOpts.multi;
     var preview = !!contextOpts.preview;
     var basePart = !!contextOpts.basePart;
@@ -579,8 +580,8 @@ export function createWorldbookShared(ctx) {
     var wvHint = getWorldviewHintBlock();
     var pack = buildGenerationPack({
       instruction: customDirection || '',
-      entries: includeOthers ? ctx.state.worldbookEntries : [],
-      character: { charName: ctx.val('charName'), charDesc: ctx.val('charDesc') },
+      entries: includeOthers ? (preview && contextOpts.projectedState?.worldbookEntries || ctx.state.worldbookEntries) : [],
+      character: preview && contextOpts.projectedState || { charName: ctx.val('charName'), charDesc: ctx.val('charDesc') },
       worldviewHint: wvHint,
       adultHints: {
         gate: adultHints.gate || formatAdultModeLine(!!ctx.state.nsfwEnabled, !!ctx.state.ntlEnabled),
@@ -598,6 +599,7 @@ export function createWorldbookShared(ctx) {
     var checkBlock = brief ? briefChecklist(brief) : '';
     var sysPrompt = (intentBlock ? intentBlock + '\n\n' : '')
       + ctx.promptText('wbSingle', '') + stepInfo + '\n' + pack + presetBlock
+      + (assistantContext ? '\n【助手上下文】\n' + assistantContext : '')
       + '\n【冲突处理】若「本次任务」与「世界观预设」冲突，以本次任务为准，已确认的 Limits 仍优先。'
       + searchInjection
       + (intentGuide ? '\n' + intentGuide : '')
@@ -678,17 +680,15 @@ export function createWorldbookShared(ctx) {
       alert('请先选择模型！');
       throw new Error('请先选择模型');
     }
-    var old = ctx.state.worldbookEntries[index];
+    var projected = opts.preview && opts.projectedState;
+    var sourceEntries = projected?.worldbookEntries || ctx.state.worldbookEntries;
+    var old = sourceEntries[index];
     var oldText = btn && btn.textContent;
     if (btn) { btn.disabled = true; btn.textContent = '⏳ 重铸中...'; }
     var isSkeleton = old.content.length < 60;
     var taskType = isSkeleton ? 'wb_expand' : 'wb_rewrite';
     try {
-      var tracked = await ctx.runTracked({
-        type: taskType,
-        title: isSkeleton ? '世界书扩写' : '世界书重写',
-        target: wbEntryTitle(old) || ('#' + index),
-      }, async function(task) {
+      var run = async function(task) {
         var presetsStr = getActivePresetsStr();
         var expandHint = isSkeleton ? '\n\n【重要】：原条目还是占位。按它的职责写完，短事实保持短，并写清与已有条目的关系。' : '';
         var searchInjection = '';
@@ -702,10 +702,10 @@ export function createWorldbookShared(ctx) {
           : {};
         var pack = buildGenerationPack({
           instruction: req || '',
-          entries: ctx.state.worldbookEntries,
+          entries: sourceEntries,
           excludeIndex: index,
           focusTitle: entryExportComment(old),
-          character: { charName: ctx.val('charName'), charDesc: ctx.val('charDesc') },
+          character: projected || { charName: ctx.val('charName'), charDesc: ctx.val('charDesc') },
           worldviewHint: getWorldviewHintBlock(),
           adultHints: {
             gate: adultHints.gate || formatAdultModeLine(!!ctx.state.nsfwEnabled, !!ctx.state.ntlEnabled),
@@ -753,13 +753,20 @@ export function createWorldbookShared(ctx) {
             lengthWarning = '内容偏长：' + length + ' 字，目标 ' + limits.target + ' 字；仍已写入，可手动精简。';
           }
         }
+        if (opts.preview) {
+          var previewOthers = sourceEntries.filter(function(entry) { return String(entry && entry.id || '') !== String(old.id || ''); });
+          var previewWarning = relationMentionWarning(merged.content, previewOthers);
+          return { entry: merged, linkWarning: [lengthWarning, previewWarning].filter(Boolean).join('；') };
+        }
         ctx.state.worldbookEntries[index] = merged;
         renderEntriesList();
         ctx.save();
         var others = ctx.state.worldbookEntries.filter(function(_, i) { return i !== index; });
         var mentionWarning = relationMentionWarning(merged.content, others);
         return [lengthWarning, mentionWarning].filter(Boolean).join('；');
-      });
+      };
+      if (opts.preview) return await run({ signal: opts.signal });
+      var tracked = await ctx.runTracked({ type: taskType, title: isSkeleton ? '世界书扩写' : '世界书重写', target: wbEntryTitle(old) || ('#' + index) }, run);
       return { linkWarning: tracked || '' };
     } catch (err) {
       if (!ctx.isTrackedAbort(err)) {
@@ -1186,7 +1193,8 @@ export function createWorldbookShared(ctx) {
     return batches;
   }
 
-  async function generateTriggerKeysBatch(batch, signal) {
+  async function generateTriggerKeysBatch(batch, signal, opts) {
+    opts = opts || {};
     var url = String(ctx.$('apiUrl').value).replace(/\/$/, '') + '/chat/completions';
     var key = ctx.val('apiKey');
     var model = ctx.val('modelSelect');
@@ -1215,7 +1223,7 @@ export function createWorldbookShared(ctx) {
       headers: headers,
       model: model,
       messages: [
-        { role: 'system', content: sysPrompt },
+        { role: 'system', content: sysPrompt + (opts.assistantContext ? '\n【助手上下文】\n' + String(opts.assistantContext) : '') },
         { role: 'user', content: userPrompt },
       ],
       temperature: 0.4,
@@ -1234,6 +1242,23 @@ export function createWorldbookShared(ctx) {
     return arr;
   }
 
+  function applyTriggerKeySuggestionsPure(suggestions) {
+    var applied = 0; var matched = {}; var patches = [];
+    (Array.isArray(suggestions) ? suggestions : []).forEach(function(item) {
+      var idx = Number(item && item.index);
+      if (!Number.isFinite(idx) || idx < 0 || idx >= ctx.state.worldbookEntries.length) return;
+      var before = ctx.state.worldbookEntries[idx];
+      var keys = sanitizeGeneratedKeys(item.keys, before.keys);
+      if (!keys.length) return;
+      matched[idx] = true;
+      if (JSON.stringify(keys) !== JSON.stringify(before.keys || [])) {
+        applied++;
+        patches.push({ id: String(before.id || ''), entry: Object.assign({}, before, { keys: keys }) });
+      }
+    });
+    return { applied: applied, matched: matched, patches: patches };
+  }
+
   function applyTriggerKeySuggestions(suggestions) {
     var applied = 0;
     var matched = {};
@@ -1250,20 +1275,22 @@ export function createWorldbookShared(ctx) {
     return { applied: applied, matched: matched };
   }
 
-  async function completeTriggerKeysBatch(batch, batchIndex, batchCount, processed, totalTargets, signal) {
+  async function completeTriggerKeysBatch(batch, batchIndex, batchCount, processed, totalTargets, signal, opts) {
+    opts = opts || {};
     var pending = batch.slice();
     var round = 0;
     var updated = 0;
     var matchedAny = {};
-    var keygenStatus = ctx.$('keygenStatus');
+    var keygenStatus = opts.dryRun ? null : ctx.$('keygenStatus');
 
     while (pending.length > 0 && round < KEYGEN_MAX_RETRY_ROUNDS) {
       if (signal && signal.aborted) throw new DOMException('\u5DF2\u53D6\u6D88', 'AbortError');
       round++;
       var retryHint = round > 1 ? '\uFF0C\u8865\u8DD1\u7B2C ' + round + ' \u8F6E\uFF08\u5269\u4F59 ' + pending.length + ' \u6761\uFF09' : '';
       setStatusBar(keygenStatus, '\uD83E\uDDE0 \u6B63\u5728\u751F\u6210\u89E6\u53D1\u8BCD... ' + processed + '/' + totalTargets + '\uFF08\u7B2C ' + (batchIndex + 1) + '/' + batchCount + ' \u6279' + retryHint + '\uFF09', '#38bdf8');
-      var suggestions = await generateTriggerKeysBatch(pending, signal);
-      var result = applyTriggerKeySuggestions(suggestions);
+      if (!opts.dryRun) setStatusBar(keygenStatus, '正在生成触发词...', '#38bdf8');
+      var suggestions = await generateTriggerKeysBatch(pending, signal, opts);
+      var result = opts.dryRun ? applyTriggerKeySuggestionsPure(suggestions) : applyTriggerKeySuggestions(suggestions);
       updated += result.applied;
       Object.keys(result.matched).forEach(function(idx) { matchedAny[idx] = true; });
       pending = pending.filter(function(item) { return !matchedAny[item.index]; });
@@ -1414,6 +1441,43 @@ export function createWorldbookShared(ctx) {
   //  bind — 事件绑定 + window.__assistantWbAi__
   // ============================================================
 
+  async function previewKeygen(opts) {
+    opts = opts || {};
+    var entries = ctx.state.worldbookEntries || [];
+    var targets = entries.map(function(entry, index) { return { entry: entry, index: index }; })
+      .filter(function(item) { return item.entry.strategy !== 'constant' && (!opts.onlyMissing || !item.entry.keys || !item.entry.keys.length); });
+    var charBlock = { name: ctx.val('charName'), worldbook: ctx.val('wbName'), description_preview: ctx.val('charDesc').substring(0, 300) };
+    var batches = splitTargetsForKeygen(targets, charBlock);
+    var patches = []; var processed = 0;
+    for (var i = 0; i < batches.length; i++) {
+      if (opts.signal && opts.signal.aborted) throw new DOMException('已取消', 'AbortError');
+      processed += batches[i].length;
+      var result = await completeTriggerKeysBatch(batches[i], i, batches.length, processed, targets.length, opts.signal, { dryRun: true, assistantContext: opts.assistantContext || '' });
+      patches = patches.concat(result.patches || []);
+    }
+    return { entries: patches.slice(0, 8), changeCount: Math.min(patches.length, 8), truncated: patches.length > 8 };
+  }
+
+  async function previewOrganize(opts) {
+    opts = opts || {};
+    var entries = ctx.state.worldbookEntries || [];
+    var targets = entries.map(function(e, i) { return { e: e, i: i }; }).filter(function(x) { return !worldbookSkipOrganize(x.e); });
+    if (!targets.length) return { entries: [], changeCount: 0 };
+    var summaries = targets.map(function(x) { return { index: x.i, title: wbEntryTitle(x.e) || '未命名', content_preview: String(x.e.content || '').slice(0, 150), strategy: x.e.strategy, keys: (x.e.keys || []).join(', '), current_position: x.e.position, current_role: x.e.role, current_depth: x.e.depth, current_order: x.e.order, current_prob: x.e.prob }; });
+    var headers = { 'Content-Type': 'application/json' }; var key = ctx.val('apiKey'); if (key) headers.Authorization = 'Bearer ' + key;
+    var assistantBlock = opts.assistantContext ? '\n【助手上下文】\n' + String(opts.assistantContext) : '';
+    var aiResp = await ctx.fetchAIContent({ context: '世界书整理参数优化/助手预览', url: String(ctx.$('apiUrl').value).replace(/\/$/, '') + '/chat/completions', headers: headers, model: ctx.val('modelSelect'), messages: [{ role: 'system', content: ctx.promptText('wbOrganize', '') + assistantBlock }, { role: 'user', content: '以下是 ' + targets.length + ' 条世界书条目，请分析并优化参数：\\n\\n' + JSON.stringify(summaries, null, 2) }], temperature: 0.3, signal: opts.signal });
+    var suggestions;
+    try { suggestions = ctx.extractJsonArray(aiResp.content, '世界书整理/助手预览'); } catch (e) { suggestions = [ctx.extractJsonObj(aiResp.content, '世界书整理/助手预览')]; }
+    var normalized = (suggestions || []).map(normalizeOrganizeSuggestion).filter(Boolean);
+    var patches = [];
+    normalized.forEach(function(s) {
+      var old = entries[s.index]; var next = Object.assign({}, old, { position: s.position, role: s.role, depth: s.depth, order: s.order, prob: s.prob });
+      if (['position', 'role', 'depth', 'order', 'prob'].some(function(k) { return old[k] !== next[k]; })) patches.push({ id: String(old.id || ''), entry: next });
+    });
+    return { entries: patches.slice(0, 8), changeCount: Math.min(patches.length, 8), truncated: patches.length > 8 };
+  }
+
   var panel = null;
   function bindPanel(p) { panel = p; }
 
@@ -1460,6 +1524,8 @@ export function createWorldbookShared(ctx) {
     generateContextAwareWBEntry: generateContextAwareWBEntry,
     aiRewriteEntry: aiRewriteEntry,
     completeTriggerKeysBatch: completeTriggerKeysBatch,
+    previewKeygen: previewKeygen,
+    previewOrganize: previewOrganize,
     positionLabel: positionLabel,
     roleLabel: roleLabel,
     formatInsertSlot: formatInsertSlot,

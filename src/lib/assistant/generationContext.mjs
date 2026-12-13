@@ -434,6 +434,10 @@ export function buildWorldConstraintBlock(worldviewHint, adultHints) {
 /**
  * 拼进第二次模型调用的上下文。instruction 是助手传入的本次生成提示。
  */
+export function generationRequirements(task, drafts) {
+  return [task, drafts, '仅完成指定目标。其他草稿供保持人物、关系和规则一致，不要复述同一开场。遵守知情边界及作者锁定原文，禁止用新建议替换已确认设定。'].filter(Boolean).join('\n\n');
+}
+
 export function buildGenerationPack(opts) {
   opts = opts || {};
   var instruction = String(opts.instruction || '').trim();

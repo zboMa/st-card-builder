@@ -6,6 +6,8 @@ import { TIER, SCOPE_KIND } from './types.mjs';
 
 /** @type {Record<string, import('./types.mjs').ActionDef>} */
 export var ACTION_CATALOG = Object.freeze({
+  'card.adult.digest': {id:'card.adult.digest',tier:TIER.heavy,scopeKind:SCOPE_KIND.card,label:'更新成人体系总纲'},
+  'card.adult.configure': {id:'card.adult.configure',tier:TIER.safe,scopeKind:SCOPE_KIND.card,blockWhenScopeBusy:true,label:'修改成人配置'},
   // —— 卡生命周期 ——
   'lifecycle.card.switch': { id: 'lifecycle.card.switch', tier: TIER.lifecycle, scopeKind: SCOPE_KIND.card, label: '切换角色卡' },
   'lifecycle.card.delete': { id: 'lifecycle.card.delete', tier: TIER.lifecycle, scopeKind: SCOPE_KIND.card, label: '删除角色卡' },
@@ -69,6 +71,8 @@ export var ACTION_CATALOG = Object.freeze({
   'card.statusbar.sampleFloors': { id: 'card.statusbar.sampleFloors', tier: TIER.safe, scopeKind: SCOPE_KIND.card, label: '状态栏样例楼层' },
   'card.chat.reply': { id: 'card.chat.reply', tier: TIER.local_ai, scopeKind: SCOPE_KIND.card, requiresAi: true, busyLabel: '回复中…', label: '试聊回复' },
   'card.assistant.react': { id: 'card.assistant.react', tier: TIER.local_ai, scopeKind: SCOPE_KIND.card, requiresAi: true, busyLabel: '思考中…', label: '助手 ReAct' },
+  'card.assistant.commit': { id: 'card.assistant.commit', tier: TIER.local_ai, scopeKind: SCOPE_KIND.card, label: '应用助手改稿' },
+  'card.assistant.memory': { id: 'card.assistant.memory', tier: TIER.safe, scopeKind: SCOPE_KIND.card, blockWhenScopeBusy: true, label: '维护卡片对话与记忆' },
 
   // —— 小说创作 lifecycle ——
   'lifecycle.story.open': { id: 'lifecycle.story.open', tier: TIER.lifecycle, scopeKind: SCOPE_KIND.story, label: '打开创作小说' },

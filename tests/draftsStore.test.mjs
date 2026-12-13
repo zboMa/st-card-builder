@@ -42,4 +42,12 @@ describe('draftsStore IDB-only', function() {
     assert.equal(getDraftsMapSync().early.charName, 'E');
     resetDraftsStoreForTests();
   });
+
+  it('普通落盘只合并本标签页实际变化的卡记录', function() {
+    var src = readFileSync(join(process.cwd(), 'src/lib/draftsStore.mjs'), 'utf8');
+    assert.match(src, /var dirtyCards = new Map\(\)/);
+    assert.match(src, /store\.get\(IDB_DRAFTS_KEY\)/);
+    assert.match(src, /for \(var \[cardId, value\] of dirtyCards\)/);
+    assert.doesNotMatch(src, /idbSetJson\(IDB_DRAFTS_KEY, latest\)/);
+  });
 });

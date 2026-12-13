@@ -21,6 +21,7 @@
 | 云端数据 REST、分享、密钥上云、配额 | [`systems/cloud-sync.md`](./systems/cloud-sync.md)、[`systems/quota.md`](./systems/quota.md) |
 | 管理端权限与 API | [`systems/admin.md`](./systems/admin.md) |
 | NSFW/NTL/恶堕层与入口 | [`domains/nsfw-ntl.md`](./domains/nsfw-ntl.md) |
+| 成人正文、样例、话术及相应生成提示的新增、改写与审校 | 必读[成人正文写作标准及定稿示例](./guides/catalog-quality-standards.md#成人正文写作标准) |
 | ST 卡字段名（creatorNotes 等） | [`domains/st-card-fields.md`](./domains/st-card-fields.md) |
 | 壳层启动、模块地图 | [`architecture/overview.md`](./architecture/overview.md) |
 | 核心设计思想（四模块、已决契约 §6、试聊 §5.3） | [`architecture/core-design-philosophy.md`](./architecture/core-design-philosophy.md) |

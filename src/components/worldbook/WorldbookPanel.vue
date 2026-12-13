@@ -2,6 +2,12 @@
 import { onMounted, onUnmounted, watch } from 'vue';
 import { useStore } from '@nanostores/vue';
 import { worldbookStore } from '../../lib/store/worldbookStore.mjs';
+import { cardState } from '../../lib/store/cardStore.mjs';
+import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
+
+function entryId(index) {
+  return cardState().worldbookEntries?.[index]?.id;
+}
 
 const ui = useStore(worldbookStore);
 
@@ -169,6 +175,7 @@ onUnmounted(function () {
             <p class="entry-meta-line">{{ row.meta }}</p>
           </div>
           <div class="entry-actions">
+            <button v-if="entryId(row.index) != null" class="btn-inline" type="button" @click="assistantApi.referenceTarget({ kind: 'worldbook', id: entryId(row.index) })">引用给助手</button>
             <button class="entry-icon-btn" type="button" title="上移" aria-label="上移" :disabled="!row.canMoveUp" @click="api()?.moveEntry(row.index, -1)">↑</button>
             <button class="entry-icon-btn" type="button" title="下移" aria-label="下移" :disabled="!row.canMoveDown" @click="api()?.moveEntry(row.index, 1)">↓</button>
             <button class="entry-icon-btn" type="button" data-wb-act="edit" :data-wb-index="row.index" title="编辑" aria-label="编辑" @click="onEdit(row.index)">✎</button>

@@ -7,13 +7,39 @@ import { assistantApi } from '../../lib/assistant/assistantBridge.mjs';
 const view = useStore(assistantStore);
 const ragCloseRef = ref(null);
 const contextCloseRef = ref(null);
+const overlayCloseRef = ref(null);
+const overlayQuery = ref('');
+const memoryEdits = ref({});
 const activeId = ref('');
+const editingMemoryId = ref('');
 
 const rag = computed(function () { return view.value.ragModal || { open: false, meta: '', body: '' }; });
 const context = computed(function () {
   return view.value.contextModal || { open: false, meta: '', sections: [], activeId: '' };
 });
-const anyOpen = computed(function () { return !!rag.value.open || !!context.value.open; });
+const assistantOverlay = computed(function () { return view.value.assistantOverlay || { open: false, kind: 'history', query: '', items: [], loading: false, error: '' }; });
+const anyOpen = computed(function () { return !!rag.value.open || !!context.value.open || !!assistantOverlay.value.open; });
+
+function saveMemoryEdit(item) {
+  assistantApi.correctMemory(item.id, memoryEdits.value[item.id]);
+  editingMemoryId.value = '';
+}
+
+function beginMemoryEdit(item) {
+  memoryEdits.value[item.id] = item.text || '';
+  editingMemoryId.value = item.id;
+}
+
+function searchOverlay() {
+  if (assistantOverlay.value.kind === 'memory') assistantApi.searchMemory(overlayQuery.value);
+  else assistantApi.searchHistory(overlayQuery.value);
+}
+
+watch(function () { return assistantOverlay.value.open; }, function (open) {
+  if (!open) return;
+  overlayQuery.value = assistantOverlay.value.query || '';
+  nextTick(function () { if (overlayCloseRef.value) overlayCloseRef.value.focus(); });
+});
 
 function syncActiveSection(sections) {
   const list = sections || [];
@@ -55,6 +81,11 @@ function onKeydown(e) {
     assistantApi.closeContextModal();
     return;
   }
+  if (assistantOverlay.value.open) {
+    e.preventDefault();
+    assistantApi.closeAssistantOverlay();
+    return;
+  }
   if (rag.value.open) {
     e.preventDefault();
     assistantApi.closeRagModal();
@@ -85,6 +116,41 @@ onBeforeUnmount(function () {
         </div>
         <div class="assistant-rag-modal__body">
           <pre class="assistant-rag-modal__preview" id="assistantRagModalPreview">{{ rag.body }}</pre>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="assistantOverlay.open" id="assistantLibraryOverlay" class="assistant-rag-modal" aria-hidden="false">
+      <div class="assistant-rag-modal__backdrop ui-modal-backdrop" aria-hidden="true" @click="assistantApi.closeAssistantOverlay()"></div>
+      <div class="ui-modal-dialog assistant-rag-modal__dialog assistant-library-overlay__dialog" role="dialog" aria-modal="true" :aria-label="assistantOverlay.kind === 'memory' ? '管理记忆' : '搜索历史'">
+        <div class="assistant-rag-modal__head">
+          <div><h2>{{ assistantOverlay.kind === 'memory' ? '管理记忆' : '搜索历史' }}</h2><p class="assistant-rag-modal__meta ui-meta">{{ assistantOverlay.error }}</p></div>
+          <button ref="overlayCloseRef" type="button" class="btn-icon btn-icon--sm" aria-label="关闭" @click="assistantApi.closeAssistantOverlay()">×</button>
+        </div>
+        <form class="assistant-library-overlay__search" @submit.prevent="searchOverlay">
+          <input v-model="overlayQuery" class="ui-search-input wb-search-input" type="search" placeholder="搜索内容 / 来源…" />
+          <button type="submit" class="btn-inline">搜索</button>
+        </form>
+        <div class="assistant-library-overlay__list">
+          <p v-if="assistantOverlay.loading" class="ui-meta">正在加载…</p>
+          <p v-else-if="!assistantOverlay.items.length" class="ui-empty-tip">没有匹配内容</p>
+          <article v-for="item in assistantOverlay.items" :key="item.id" class="assistant-library-overlay__item">
+            <strong>{{ item.title || '未命名' }}</strong>
+            <textarea v-if="assistantOverlay.kind === 'memory' && editingMemoryId === item.id" v-model="memoryEdits[item.id]" class="assistant-memory-edit" rows="3" :aria-label="'修正记忆 ' + (item.title || '')" />
+            <p v-else>{{ item.text }}</p>
+            <small class="ui-meta">
+              <button v-for="sourceId in (item.sourceIds || []).filter(Boolean)" :key="sourceId" type="button" class="btn-inline" @click="assistantApi.jumpToMessage(sourceId)">来源 {{ sourceId }}</button>
+              {{ item.timestamp || '' }}
+            </small>
+            <div class="assistant-library-overlay__actions">
+              <button v-if="assistantOverlay.kind === 'history'" type="button" class="btn-inline" @click="assistantApi.jumpToMessage(item.id)">跳到对话</button>
+              <button v-if="assistantOverlay.kind === 'history' && item.target" type="button" class="btn-inline" @click="assistantApi.locateTarget(item.target)">跳到卡面</button>
+              <button v-if="assistantOverlay.kind === 'memory' && editingMemoryId !== item.id" type="button" class="btn-inline" @click="beginMemoryEdit(item)">修正</button>
+              <button v-if="assistantOverlay.kind === 'memory' && editingMemoryId === item.id" type="button" class="btn-inline" :disabled="assistantOverlay.loading || !memoryEdits[item.id]?.trim() || memoryEdits[item.id] === item.text" @click="saveMemoryEdit(item)">保存修正</button>
+              <button v-if="assistantOverlay.kind === 'memory' && editingMemoryId === item.id" type="button" class="btn-inline" @click="editingMemoryId = ''; delete memoryEdits[item.id]">取消</button>
+              <button v-if="assistantOverlay.kind === 'memory'" type="button" class="btn-inline" :disabled="assistantOverlay.loading" @click="assistantApi.forgetMemory(item.id)">忘记</button>
+            </div>
+          </article>
         </div>
       </div>
     </div>
@@ -135,6 +201,8 @@ onBeforeUnmount(function () {
                   <div class="assistant-context-sub__head">
                     <span class="assistant-context-sub__title">{{ child.title }}</span>
                     <span class="assistant-context-sub__tokens ui-meta">≈ {{ child.tokens }} tok</span>
+                    <button v-if="child.sourceMessageId" type="button" class="btn-inline" @click="assistantApi.jumpToMessage(child.sourceMessageId)">跳到来源</button>
+                    <button v-if="child.target" type="button" class="btn-inline" @click="assistantApi.locateTarget(child.target)">定位卡面</button>
                   </div>
                   <pre class="assistant-context-sub__pre">{{ child.body }}</pre>
                 </div>

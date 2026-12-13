@@ -18,9 +18,10 @@
 
 ## 助手会话随卡
 
-- **按卡隔离**：AI 助手会话与撤销快照按 `draftId` 存储（`assistantSessionKeyFor` / `assistantSnapshotKeyFor`，无卡回退全局键）；切卡即切换对应会话。
-- **随卡上云**：`PUT /cards/:id/bundle` 携带 `assistant` 字段；`GET .../bundle` 水合时写回该卡会话键。旧全局会话在首次加载时一次性迁移到首张卡（标记 `st_v3_builder_assistant_session_migrated_v1`）。
-- **删卡**：本地与云端级联删除该卡 assistant 会话。
+- **本机按卡隔离**：完整 AI 助手历史、记忆、证据和变更回执存于 IndexedDB，按 `draftId` 分隔。首次打开该卡时迁移旧 localStorage 会话；旧全局会话仅迁移一次。
+- **随卡云端兼容投影**：`PUT /cards/:id/bundle` 仍携带 `assistant` 字段以兼容近期会话；上传仅允许 user/assistant 正文及未引用已忘记来源的压缩摘要。草稿差异、工具返回、审批状态、上下文快照、记忆/证据与 RAG 注入标记均为本机数据，不上传。
+- **水合边界**：`GET .../bundle` 只在本机档案为空时 seed，不覆盖本机全历史或记忆。云端投影不是完整档案备份。
+- **删卡**：先以 generation 墓碑预留本地档案删除，阻止并发迟到写入；卡片删除成功后清理档案，删除失败则回滚预留。
 
 ## 本地启动
 
@@ -35,6 +36,10 @@ npm run dev            # Astro :18826（127.0.0.1），/api 代理到 8787
 
 > dev 端口固定 `127.0.0.1:18826`（`astro.config.mjs` 顶层 `server`）：原 `8826` 落在 Windows 排除段 `8781–8880`（Hyper-V/WinNAT 等），绑定会 `EACCES`。改端口仅影响本地 dev。  
 > Windows 上 API 跑在 WSL（NAT）时，开发代理解析 Ubuntu 地址再转到 `:8787`（保留 `/api` 前缀）。本机 `127.0.0.1:8787` 到不了 WSL。可用 `DEV_API_PROXY` 覆盖目标。
+
+已有 WSL 环境下，先在 WSL 里检查 `docker ps -a`。若项目已有 `stcb-couch` 容器且宿主端口与 `server/.env` 的 `COUCHDB_URL` 一致，执行 `docker start stcb-couch` 即可复用。部分环境映射为 `25984:5984`，请以现有映射为准。在 WSL 的项目根目录启用 Node 22（使用 nvm 时执行 `nvm use 22`），运行 `npm run server:dev`。另开 Windows 终端，在项目根目录运行 `npm run dev`。
+
+打开 [本地健康检查](http://127.0.0.1:18826/api/health)，确认 `ok` 和 `couch.ok` 均为 `true`。首页能打开但终端出现 `[vite] http proxy error` 和 `ECONNREFUSED` 时，核对错误中的目标地址是否有 API 在监听。WSL 重启后如果地址发生变化，重启 Astro 以重新解析地址。
 
 打开侧栏 **配置 → 账户与云端**：
 

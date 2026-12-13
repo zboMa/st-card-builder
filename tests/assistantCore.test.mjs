@@ -442,6 +442,14 @@ describe('assistant executor', function() {
     assert.equal(bridge.state.character.charDesc, '短');
   });
 
+  it('显式审批会让低风险写工具返回确认卡而不落地', async function() {
+    var bridge = mockBridge();
+    var ex = createToolExecutor(bridge);
+    var r = await ex.invoke('update_character_fields', { fields: { charName: '未经确认' } }, { requireExplicitApproval: true });
+    assert.equal(r.pendingConfirm, true);
+    assert.equal(bridge.state.character.charName, '测试');
+  });
+
   it('小改自动应用', async function() {
     var bridge = mockBridge();
     var stack = [];
@@ -853,7 +861,7 @@ describe('assistant prompts & UI wiring', function() {
     assert.match(DEFAULT_PROMPTS.assistantSystem, /主次|制卡是主体/);
     assert.match(DEFAULT_PROMPTS.assistantSystem, /倾向引导|非强制/);
     assert.match(DEFAULT_PROMPTS.assistantSystem, /自然语言|智能体|普通回复/);
-    assert.match(DEFAULT_PROMPTS.assistantSystem, /需要工具时/);
+    assert.match(DEFAULT_PROMPTS.assistantSystem, /需要操作工具时|需要工具时按本轮的接口协议/);
     assert.doesNotMatch(DEFAULT_PROMPTS.assistantSystem, /严格输出一个 JSON 对象，不要其它文字/);
     assert.match(DEFAULT_PROMPTS.assistantSystem, /长文生成/);
     assert.match(DEFAULT_PROMPTS.assistantSystem, /只接受 charName、wbName、tags/);
@@ -930,16 +938,14 @@ describe('assistant prompts & UI wiring', function() {
     assert.match(panel, /reactResume/);
     assert.match(panel, /等待确认大改/);
     assert.match(panel, /if \(tr\.pendingConfirm\)[\s\S]*?reactPaused = true/);
-    assert.match(panel, /async function applyPendingConfirm[\s\S]*?planApplyOutcome/);
-    assert.match(panel, /outcome === 'reopen'/);
-    assert.match(panel, /outcome === 'stop'/);
-    assert.match(panel, /async function applyPendingConfirm[\s\S]*?resume\(\)/);
+    assert.match(panel, /async function applyPendingConfirm[\s\S]*?requireExplicitApproval: true/);
     assert.match(panel, /applyPendingConfirm/);
+    assert.match(panel, /await journal\.flush\(\); await journal\.distill\(completed\)/);
     assert.match(panel, /已达单轮工具调用上限/);
-    assert.match(panel, /最后一次工具调用机会/);
+    assert.match(panel, /finalOnly: turn\.finalOnly \|\| step === MAX_REACT_STEPS - 1/);
     assert.match(panel, /getNovelRagOptions[\s\S]*?enabled: false/);
     // RAG 注入仅在显式开启时执行
-    assert.match(panel, /ragOpt\.enabled === true/);
+    assert.match(panel, /getNovelRagOptions\(\)\.enabled === true/);
   });
 
   it('小说桥接真 await，禁止 started-only', function() {
@@ -975,27 +981,26 @@ describe('assistant prompts & UI wiring', function() {
     assert.match(panel, /assistant-panel__preview-wrap/);
     assert.doesNotMatch(panel, /pendingBox\.open/);
     assert.doesNotMatch(panel, /已准备大改预览/);
-    assert.match(panel, /result\.pendingConfirm[\s\S]*?return result;/);
+    assert.match(panel, /if \(result\?\.pendingConfirm\)[\s\S]*?showPending\(pending\)/);
     assert.match(panel, /:open="tool\.pendingConfirm/);
     assert.match(panel, /id="assistantTokenCount"/);
     assert.match(panel, /assistant-token-count/);
     assert.match(panel, /updateTokenCount/);
     assert.match(panel, /tokenEstimate\.mjs/);
     assert.match(panel, /contextManager\.mjs/);
-    assert.match(panel, /prepareAssistantMessages/);
+    assert.match(panel, /prepareCardAssistantTurn|createAssistantTurnGateway/);
     assert.doesNotMatch(panel, /toolBody\.slice\(0,\s*1200\)/);
     // tool/final：UI 用人读文案，送模用 modelContent=raw（勿把 JSON 刷进气泡）
-    assert.match(panel, /parsed\.type === 'tool'[\s\S]*?modelContent:\s*raw/);
-    assert.match(panel, /parsed\.type === 'final'[\s\S]*?modelContent:\s*raw/);
+    assert.match(panel, /parsed\.type === 'final'[\s\S]*?modelContent:\s*parsed\.content/);
+    assert.match(panel, /protocolCalls:\s*parsed\.calls/);
     assert.match(panel, /setPendingHint/);
     assert.match(panel, /assistant-msg--pending/);
     assert.match(panel, /正在思考/);
     assert.match(panel, /执行中/);
     assert.match(panel, /assistant-tool-card--running/);
     assert.match(panel, /buildRunningToolMessage/);
-    assert.match(panel, /reactApplying/);
-    assert.match(panel, /planCompactionSpan/);
     assert.match(panel, /writeCheckpointIfNeeded/);
+    assert.match(panel, /coversThroughSeq/);
     assert.match(panel, /assistant-btn-rag-preview/);
     assert.match(panel, /id="assistantRagModal"/);
     assert.match(panel, /assistant-rag-modal/);
@@ -1043,11 +1048,11 @@ describe('assistant prompts & UI wiring', function() {
     assert.match(panel, /warnToast\('该消息无可用检索文本'\)/);
     assert.match(panel, /notifyError\(msg, 'RAG 预览'\)/);
     assert.match(panel, /message: '会话已清空', level: 'success'/);
-    assert.match(panel, /level: 'info'/);
-    assert.match(panel, /已切换到 /);
+    assert.match(panel, /card-draft-changed/);
+    assert.match(panel, /loadSessionIntoView\(\)/);
     assert.match(panel, /retryable: true/);
     assert.match(panel, /isTailRetryTarget\(list, index\)/);
-    assert.match(panel, /assistantConfirmDisposition/);
+    assert.match(panel, /requireExplicitApproval: true/);
     assert.match(panel, /resolveWorldbookIndex\(getWorldbook\(\)/);
     assert.match(panel, /getElementById\('assistantAutoApply'\)/);
     assert.match(panel, /开启自动应用/);
@@ -1055,7 +1060,7 @@ describe('assistant prompts & UI wiring', function() {
     assert.match(panel, /addEventListener\('change', syncAutoApplyBtn\)/);
     assert.match(panel, /resolveAlternateGreetingSlot/);
     assert.match(panel, /#assistantAutoApplyBtn\[hidden\]/);
-    assert.match(panel, /notifyError\(errText, '助手'\)/);
+    assert.match(panel, /notifyError\(error\.message, mode === 'apply' \? '应用未完成' : '撤销未完成'\)/);
     assert.match(panel, /class="assistant-panel__sub ui-panel-lead"/);
     assert.match(panel, /ui-empty-tip/);
     assert.match(panel, /ui-meta/);

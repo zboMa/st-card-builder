@@ -6,6 +6,8 @@ Agent / 贡献者契约。**详细规则只维护在 `docs/` 真相源（SoT）*
 
 → **[`docs/README.md`](docs/README.md)**（索引 + SoT 表）
 
+凡新增、改写或审校本项目的成人正文、口味、姿势、话术、NTL、恶堕、纯爱，或修改生成这些内容的提示词、世界书和模板，动手前必须阅读[成人正文写作标准及定稿示例](docs/guides/catalog-quality-standards.md#成人正文写作标准)。此项同样适用于局部改句和已有内容的优化。
+
 | 主题 | SoT |
 |---|---|
 | UI | [`docs/ui/design-system.md`](docs/ui/design-system.md) + `src/styles/ui-patterns.css` |
@@ -22,7 +24,7 @@ Agent / 贡献者契约。**详细规则只维护在 `docs/` 真相源（SoT）*
 ## Quick commands
 
 ```bash
-npm run dev              # Astro → http://localhost:4321
+npm run dev              # Astro → http://127.0.0.1:18826/
 npm run build            # → dist/ + dist-card / dist-card-admin
 npm test                 # tests/**/*.test.mjs
 npm --prefix server test # server/tests

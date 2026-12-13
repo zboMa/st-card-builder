@@ -3,7 +3,7 @@
  * 右栏 AI 辅助助手：多轮对话、工具轨迹、变更确认、会话持久化
  * 占满右栏；快捷入口填入输入框；就绪以标题左侧绿点标识
  */
-import { ASSISTANT_PRESET_CHIPS, ASSISTANT_TOOLS, formatToolsForPrompt } from '../lib/assistant/tools.mjs';
+import { ASSISTANT_PRESET_CHIPS } from '../lib/assistant/tools.mjs';
 import { NSFW_FLAVOR_PRESETS } from '../lib/adult/flavors/index.mjs';
 import { NTL_TABOO_TYPES } from '../lib/adult/ntl/index.mjs';
 import {
@@ -12,13 +12,12 @@ import {
 } from '../lib/adult/expression/index.mjs';
 import { WORLDFRAMES } from '../lib/adult/vessels/index.mjs';
 import { WORLDVIEW_PRESETS } from '../lib/presets/worldviews/index.mjs';
-import { buildCatalogOverviewText, buildCatalogIndexText, buildAdultCatalogData } from '../lib/catalogSummaries.mjs';
+import { buildCatalogIndexText, buildAdultCatalogData } from '../lib/catalogSummaries.mjs';
 import ChatPlayground from './ChatPlayground.astro';
 import AssistantHeader from './assistant/AssistantHeader.vue';
 import AssistantStage from './assistant/AssistantStage.vue';
 
 const chipsJson = JSON.stringify(ASSISTANT_PRESET_CHIPS);
-const toolListText = formatToolsForPrompt(ASSISTANT_TOOLS);
 const catalogOpts = {
   flavors: NSFW_FLAVOR_PRESETS,
   postures: EROTIC_POSTURE_PRESETS,
@@ -27,7 +26,6 @@ const catalogOpts = {
   worldframes: WORLDFRAMES,
   worldviews: WORLDVIEW_PRESETS,
 };
-const catalogOverviewText = buildCatalogOverviewText(catalogOpts);
 const catalogIndexText = buildCatalogIndexText(catalogOpts);
 const catalogDataJson = JSON.stringify(buildAdultCatalogData(catalogOpts));
 ---
@@ -59,11 +57,9 @@ const catalogDataJson = JSON.stringify(buildAdultCatalogData(catalogOpts));
   @import '../styles/assistant-panel.css';
 </style>
 
-<script define:vars={{ chipsJson, toolListText, catalogOverviewText, catalogIndexText, catalogDataJson }}>
+<script define:vars={{ chipsJson, catalogIndexText, catalogDataJson }}>
   window.__assistantBoot__ = {
     chipsJson: chipsJson,
-    toolListText: toolListText,
-    catalogOverviewText: catalogOverviewText,
     catalogIndexText: catalogIndexText,
     catalogDataJson: catalogDataJson,
   };
