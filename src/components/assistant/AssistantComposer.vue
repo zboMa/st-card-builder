@@ -70,9 +70,9 @@ watch(function () { return view.value.focusNonce; }, function () {
     <textarea
       id="assistantInput"
       ref="inputEl"
-      class="assistant-panel__input"
-      rows="3"
-      placeholder="描述想做的卡或关系，我来帮你配世界观/口味并改设定…"
+      class="assistant-panel__input" aria-label="发送给制卡助手的消息"
+      rows="2"
+      placeholder="写下构思，或告诉我想改哪一处…"
       :value="view.input"
       @input="onInput"
       @compositionstart="composing = true"

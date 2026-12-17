@@ -1,7 +1,28 @@
 import { describe, it } from 'node:test';
+import { changeLines, changeTitle } from '../src/lib/assistant/assistantViewModel.mjs';
 import assert from 'node:assert/strict';
 import { buildAssistantMessages, createAssistantMessageCache, shortContextTitle, toContextModalView, formatAssistantChangeValue } from '../src/lib/assistant/assistantViewModel.mjs';
 
+it('uses the real target, hides blank originals and retains clear/delete semantics',()=>{
+  const [view]=buildAssistantMessages([{role:'tool',assistantChange:{targetRef:{kind:'character',field:'charDesc'},changes:[
+    {kind:'field',field:'charDesc',before:'',after:'正文'},
+    {kind:'worldbook',before:{displayName:'城门'},operation:'delete',after:null},
+    {kind:'field',field:'creatorNotes',before:'正文',after:''}
+  ]}}]);
+  const changes=view.assistantChange.changes;
+  assert.deepEqual(changes.map(c=>c.editType),['新增','删除','清空']);
+  assert.equal(changes[0].title,'场景契约');
+  assert.equal(changes[0].target.field,'charDesc');
+  assert.equal(changes[1].title,'城门');
+  assert.equal(changeTitle({kind:'greeting',index:1}),'备选开场白 2');
+});
+it('line comparison reconstructs both texts, including repeats and very large replacements',()=>{
+  for(const [a,b] of [['甲\n乙\n丙\n甲','丁\n乙\n丁\n甲'],['',''],['旧\n'.repeat(500),'新\n'.repeat(500)]]) {
+    const lines=changeLines(a,b);
+    assert.equal(lines.filter(l=>l.kind!=='add').map(l=>l.text).join('\n'),a);
+    assert.equal(lines.filter(l=>l.kind!=='remove').map(l=>l.text).join('\n'),b);
+  }
+});
 describe('assistantViewModel', function () {
   it('user 消息输出纯文本与 RAG 标记', function () {
     const [m] = buildAssistantMessages([

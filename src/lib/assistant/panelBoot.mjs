@@ -4,7 +4,7 @@
 
 import { needsKeys } from '../worldbook/entryChecks.mjs';
 import { designContext, designView } from '../card-builder/workDesign.mjs';
-import { excludeWorkSources, startWork, addWorkSteps, recordOutcome, taskBrief, workView, unfinished } from './taskPlan.mjs';
+import { afterApplyRequest, workStatus, excludeWorkSources, startWork, addWorkSteps, recordOutcome, taskBrief, workView, unfinished } from './taskPlan.mjs';
 import { reviseChain, inDraftOrder, workDrafts, projectWork, draftContext, checkLocks, reviseText, itemText, bundleChanges } from './taskDrafts.mjs';
 import { cardOverview, reviewCard, feedbackEvidence, checkedFeedbackIssues } from './cardReview.mjs';
 import { generationRequirements } from './generationContext.mjs';
@@ -1993,6 +1993,7 @@ export function initAssistantPanelMain() {
       runtimeTurn = { id: created.id, cardId, text, config: getAiConfig(), references: fresh.map(assistantReferenceMeta), sections: [], compactionAttempted: false, finalOnly: !!opts.finalOnly };
       const turn = runtimeTurn;
       turn.revisionOf = opts.revisionOf;
+      turn.postApply = !!opts.postApply;
       const previousMessages = getMessages().filter(m => m.id !== created.id && !m.excludedFromWork && !m.modelHidden && !m.uiHidden);
       const previousUser = previousMessages.findLast(m => m.role === 'user');
       const previousAnswer = previousMessages.slice(previousMessages.lastIndexOf(previousUser) + 1).findLast(m => m.role === 'assistant' && !m.error && !m.compaction && m.content);
@@ -2075,7 +2076,11 @@ export function initAssistantPanelMain() {
       if (turn.plan && activePlan?.id === turn.plan.id && currentCardId() === turn.cardId) {
         const plan = turn.plan;
         for (const step of plan.steps) if (['running','waiting'].includes(step.state)) step.state = error ? 'failed' : 'pending';
-        plan.status = error || plan.steps.some(unfinished) ? 'paused' : taskRows().length ? 'review' : 'done';
+        if (error || turn.pauseAfterStep || turn.signal?.aborted) {
+          delete plan.reviewStep;
+          plan.hold = error ? 'interrupted' : 'manual';
+        }
+        plan.status = workStatus(plan, taskRows().length);
         plan.error = error && !turn.signal?.aborted ? String(error.message || error).slice(0, 240) : '';
         saveWork(plan);
         if (taskRows().length) {
@@ -2113,10 +2118,10 @@ export function initAssistantPanelMain() {
           const history = await contextRecords();
           setPendingHint(step ? '正在处理工具结果…' : '正在回复…');
           const result = await cardAssistantRequest({
-            config: turn.config, plan: turn.plan, viewId: location.hash, signal: turn.signal, currentUserId: turn.id, contextRevision: history.contextRevision,
+            config: turn.config, plan: turn.plan, postApply: turn.postApply, viewId: location.hash, signal: turn.signal, currentUserId: turn.id, contextRevision: history.contextRevision,
             workContext: [taskBrief(turn.plan), designContext(cardState(), turn.text), draftContext(taskRows())].filter(Boolean).join('\n'),
             records: history.messages, sections: turn.sections, finalOnly: turn.finalOnly || step === MAX_REACT_STEPS - 1,
-            system: buildSystemPrompt([extra, step ? promptText('assistantReactHint') : ''].filter(Boolean).join('\n\n')),
+            system: buildSystemPrompt([extra, !step && !turn.finalOnly && !turn.plan.single && '若作者已授权多项制卡工作，先用 plan_card_work 按依赖列出全部尚未安排的成果，保留原计划和已完成项。只安排明确要求的范围，讨论或提问无需安排。', step ? promptText('assistantReactHint') : ''].filter(Boolean).join('\n\n')),
             compact: (prepared) => writeCheckpointIfNeeded(turn, prepared, history),
             reloadRecords: async () => (await contextRecords()).messages,
           });
@@ -2133,6 +2138,7 @@ export function initAssistantPanelMain() {
               extra = [extra, '任务仍有未完成项。继续处理下一项「' + open[0].label + '」，如果需要作者决定，请明确提问。'].filter(Boolean).join('\n');
               continue;
             }
+            if (open.length || (turn.produced && /[?？]|请确认|请提供|请补充|请选择/.test(parsed.content))) turn.plan.hold = 'question';
             const note = open.length ? '\n\n仍待处理：' + open.map(item => item.label).join('、') : '';
             pushUi({ role: 'assistant', content: parsed.content + note, modelContent: parsed.content });
             finishTurn(turn);
@@ -2166,7 +2172,9 @@ export function initAssistantPanelMain() {
             ambiguity ||= !!tr.ambiguous;
           }
           if (turn.pauseAfterStep || ambiguity || (staged && (turn.plan.single || !turn.plan.steps.some(unfinished)))) {
-            finishTurn(turn);
+            if (staged && !turn.pauseAfterStep && !ambiguity && !turn.plan.single) turn.plan.reviewStep = step + 1;
+            if (ambiguity) turn.plan.hold = 'question';
+            await finishTurn(turn);
             return;
           }
         }
@@ -2397,14 +2405,30 @@ export function initAssistantPanelMain() {
       } catch (error) { notifyError(error.message, '没有清空对话'); }
     }
 
+    async function continueApplied(archive, ids) {
+      if (archive !== journal || busy || awaitingLoad || loadedCardKey !== currentCardId()) return;
+      const opts = afterApplyRequest(activePlan, getMessages(), ids, currentCardId());
+      if (!opts) return;
+      // Consume before any await. The write is already committed and must never be retried here.
+      delete activePlan.reviewStep;
+      activePlan.status = 'paused';
+      activePlan.hold = 'interrupted';
+      saveWork(activePlan);
+      try { await startReact(opts); }
+      catch (error) { notifyError(error.message, '已应用，继续任务失败'); }
+    }
+
     function reconcileWork() {
       if (!activePlan) return;
       for (const step of activePlan.steps) {
         const row = getMessageById(step.rowId);
         if (row?.assistantChange) step.state = row.assistantChange.status;
       }
-      activePlan.status = activePlan.steps.some(unfinished) ? 'paused' : taskRows().length ? 'review' : 'done';
-      activePlan.error = '';
+      if (activePlan.reviewStep && activePlan.steps.some(s=>['undone','discarded','conflict'].includes(s.state))) {
+        delete activePlan.reviewStep;
+        activePlan.hold = 'manual';
+      }
+      activePlan.status = workStatus(activePlan, taskRows().length);
       saveWork(activePlan);
       patchAssistantView({ review: null });
     }
@@ -2460,7 +2484,9 @@ export function initAssistantPanelMain() {
           reconcileWork();
           notifyError(error.message, '请检查任务成果');
         }
+        return;
       } finally { busy = false; syncActionBtn(); }
+      if (applying) await continueApplied(archive, ids);
     }
 
     function reviseWork({ id, index, find, replacement, restore }) {
@@ -2517,6 +2543,10 @@ export function initAssistantPanelMain() {
         }
         await withActionScope('card.assistant.memory', async () => {
           const step = activePlan.steps[data.index];
+          if (action === 'pause' && activePlan.reviewStep) {
+            delete activePlan.reviewStep;
+            activePlan.hold = 'manual';
+          }
           if (action === 'first' && unfinished(step)) activePlan.steps.unshift(...activePlan.steps.splice(data.index, 1));
           if (action === 'skip' && unfinished(step)) step.state = 'skipped';
           if (action === 'restoreStep' && step.state === 'skipped') step.state = 'pending';
@@ -2580,10 +2610,12 @@ export function initAssistantPanelMain() {
         const status = receipt?.status || change.status;
         patchToolRow(id, { assistantChange: { ...change, status, error: error.message } });
         notifyError(error.message, mode === 'apply' ? '应用未完成' : '撤销未完成');
+        return;
       } finally {
         busy = false;
         syncActionBtn();
       }
+      if (mode === 'apply') await continueApplied(archive, [id]);
     }
 
     function discardChange(id) {
@@ -2734,12 +2766,13 @@ export function initAssistantPanelMain() {
         replaceAllMessages(loaded);
         activePlan = storedWork?.plan || null;
         if (activePlan) {
-          if (['running','waiting'].includes(activePlan.status)) activePlan.status = 'paused';
+          if (['running','waiting'].includes(activePlan.status)) activePlan.hold = 'interrupted';
           for (const s of activePlan.steps) {
             const m = getMessageById(s.rowId);
             if (m?.assistantChange) s.state = m.assistantChange.status;
             else if (['running','waiting'].includes(s.state)) s.state = 'failed';
           }
+          activePlan.status = workStatus(activePlan, taskRows().length);
         }
         patchAssistantView({ historyHasMore: page.hasMore });
         publishWork();

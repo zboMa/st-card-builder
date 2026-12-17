@@ -16,7 +16,7 @@ defineEmits(['rag', 'retry', 'reroll']);
         <button v-for="(ref, index) in message.references" :key="ref.id || ref.kind + ':' + ref.field + ':' + ref.index + ':' + index" type="button" class="btn-inline" @click="assistantApi.locateTarget(ref)">{{ ref.label }} · 定位</button>
       </span>
     </div>
-    <div class="assistant-msg-actions">
+    <div v-if="message.hasRag" class="assistant-msg-actions">
       <button
         type="button"
         class="btn-icon btn-icon--sm assistant-msg-rag-btn"

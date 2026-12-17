@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { addWorkSteps, excludeWorkSources, inferSteps, recordOutcome, startWork, taskBrief, workView } from '../src/lib/assistant/taskPlan.mjs';
+import { afterApplyRequest, workStatus, addWorkSteps, excludeWorkSources, inferSteps, recordOutcome, startWork, taskBrief, workView } from '../src/lib/assistant/taskPlan.mjs';
 import { bundleChanges, checkLocks, draftContext, projectWork, reviseChain, reviseText, workDrafts } from '../src/lib/assistant/taskDrafts.mjs';
 import { checkedFeedbackIssues, feedbackEvidence, reviewCard } from '../src/lib/assistant/cardReview.mjs';
 import { createAssistantTurnGateway } from '../src/lib/assistant/turnGateway.mjs';
@@ -22,6 +22,37 @@ const makePlan = () => startWork({ cardId, user: initial });
 const call = (name, args) => ({ toolCalls: [{ id: 'call', function: { name, arguments: JSON.stringify(args) } }] });
 
 describe('assistant work plans and continuity', () => {
+  it('resumes a committed batch on the original message and consumes the original step budget',()=>{
+    const owner = user('写场景契约和人物设定','u1');
+    const plan = startWork({ cardId, user:owner });
+    const rows = ['a','b'].map(id=>({role:'tool', id, workId:plan.id, assistantChange:{cardId,status:'applied'}}));
+    const messages = [owner, ...rows];
+    plan.steps = rows.map(row=>({rowId:row.id, state:'applied'}));
+    plan.reviewStep=8;
+    assert.equal(workStatus(plan,1),'review');
+    assert.equal(workView(plan,messages).canContinue,true);
+    rows[1].assistantChange.status='staged';
+    assert.equal(afterApplyRequest(plan,messages,['a'],cardId),null);
+    rows[1].assistantChange.status='applied';
+    const opts=afterApplyRequest(plan,messages,['a','b'],cardId);
+    assert.equal(opts.reuseExisting,true);
+    assert.equal(opts.userText,owner.content);
+    assert.equal(opts.startStep,8);
+    assert.deepEqual(afterApplyRequest(plan,messages,['b'],cardId),opts);
+    const next=startWork({cardId,user:owner,previous:plan,continuation:true});
+    assert.equal(next.requests.length,1);
+    assert.equal(afterApplyRequest(next,messages,['b'],cardId),null);
+    assert.equal(workStatus(next,0),'done');
+    assert.equal(afterApplyRequest(plan,[...messages,user('先暂停','u2')],['a'],cardId),null);
+    assert.equal(afterApplyRequest(plan,messages,['a'],'other'),null);
+    assert.equal(afterApplyRequest(plan,messages,['old'],cardId),null);
+    for(const guard of [{single:true},{hold:'manual'},{error:'失败'},{reviewStep:undefined}])
+      assert.equal(afterApplyRequest({...plan,...guard},messages,['a'],cardId),null);
+    for(const state of ['failed','undone','conflict','discarded','applying','waiting']){
+      plan.steps[0].state=state;
+      assert.equal(afterApplyRequest(plan,messages,['b'],cardId),null);
+    }
+  });
   it('keeps one main, two alternates and separate configuration steps', () => {
     const plan = makePlan();
     assert.deepEqual(plan.steps.map(s => s.index ?? s.tool), ['set_adult_config', -1, 0, 1, 'set_statusbar', 'generate_statusbar_variables', 'generate_statusbar_layout']);
@@ -99,6 +130,16 @@ describe('assistant work plans and continuity', () => {
     await assert.rejects(request({ records, plan, config: {}, system: 'test' }), /跳过/);
     Object.assign(plan.steps[0], { state: 'applied', rowId: 't1' });
     await assert.rejects(request({ records, plan, config: {}, system: 'test' }), /重复/);
+  });
+
+  it('blocks reworded calls to an applied field during automatic continuation only',async()=>{
+    const plan=makePlan();
+    const records=[initial,{role:'tool',id:'t1',workId:plan.id,toolName:'expand_character_field',
+      toolArgs:{field:'charDesc',instruction:'写场景'},assistantChange:{status:'applied',changes:[{kind:'field',field:'charDesc'}]}}];
+    const request=createAssistantTurnGateway(async()=>call('expand_character_field',{field:'charDesc',instruction:'继续编写场景契约'}));
+    await assert.rejects(request({records,plan,postApply:true,config:{},system:'test'}),/重复生成/);
+    const fresh=await request({records:[...records,user('调整场景','u3')],plan,config:{},system:'test'});
+    assert.equal(fresh.parsed.type,'tools');
   });
 
   it('requests the missing schema once and discards the original proposal', async () => {

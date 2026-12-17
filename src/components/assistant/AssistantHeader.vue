@@ -42,7 +42,7 @@ onBeforeUnmount(function () { document.removeEventListener('click', onDocumentCl
         :title="view.busy ? (view.status || '处理中') : '就绪'"
         :aria-label="view.busy ? (view.status || '处理中') : '就绪'"
       ></span>
-      <h2 class="assistant-panel__title" id="assistantPanelTitle">{{ view.mode === 'chat' ? 'AI 试聊' : (view.cardName ? view.cardName + ' · 助手' : 'AI 助手') }}</h2>
+      <h2 class="assistant-panel__title" id="assistantPanelTitle" :title="view.cardName">{{ view.mode === 'chat' ? 'AI 试聊' : (view.cardName || 'AI 助手') }}</h2>
       <div
         class="assistant-mode-switch"
         id="assistantModeSwitch"
@@ -88,6 +88,6 @@ onBeforeUnmount(function () { document.removeEventListener('click', onDocumentCl
         @click="assistantApi.closeSheet()"
       >×</button>
     </div>
-    <p class="assistant-panel__sub ui-panel-lead" id="assistantPanelSub">{{ view.mode === 'chat' ? '按当前卡设定试聊 · 世界书/正则试运行' : '智能体对话 · 需要时调用工具' }}</p>
+    <p v-show="view.mode==='chat'" class="assistant-panel__sub ui-panel-lead" id="assistantPanelSub">按当前卡设定试聊 · 世界书/正则试运行</p>
   </header>
 </template>

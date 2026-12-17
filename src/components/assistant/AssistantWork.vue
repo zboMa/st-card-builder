@@ -24,6 +24,19 @@ const labels = { running: '进行中', waiting: '待确认', paused: '已暂停'
   failed: '失败', review: '待审阅', done: '已完成', staged: '草稿', applying: '应用中', applied: '已应用',
   undone: '已撤销', skipped: '已跳过', superseded: '历史版', discarded: '已放弃', conflict: '冲突' };
 const staged = computed(() => work.value?.outputs.filter(o => o.status === 'staged').map(o => o.id) || []);
+const completed = computed(()=>work.value?.steps.filter(s=>['done','applied'].includes(s.state)).length || 0);
+const total = computed(()=>work.value?.steps.filter(s=>s.state!=='skipped').length || 0);
+const nextStep = computed(()=>work.value?.steps.find(s=>s.state==='running') || work.value?.steps.find(unfinished));
+const caption = computed(()=>{
+  const w=work.value;
+  if (!w) return '';
+  if (w.steps.some(s=>s.state==='conflict')) return '请核对冲突';
+  if (w.status==='running') return nextStep.value?.label || '核对任务与卡面';
+  if (staged.value.length) return w.canContinue ? '应用后继续' : '等待审阅';
+  if (w.status==='paused' && w.hold==='question' && !nextStep.value) return '等你回复';
+  if (w.status==='paused') return nextStep.value ? '待处理 · '+nextStep.value.label : '已暂停';
+  return labels[w.status];
+});
 const change = id => messages.value.byId[id]?.assistantChange;
 const source = computed(() => change(version.value));
 const current = computed(() => staged.value.findLast(id => change(id)?.target === source.value?.target));
@@ -39,17 +52,20 @@ watch(text, () => { find.value = ''; replacement.value = ''; });
 <template>
   <details class="work" v-if="view.cardId">
     <summary class="task-head">
-      <strong>{{ work ? '任务 ' + work.done + '/' + work.steps.length : '卡片检查与偏好' }}</strong>
-      <span v-if="work" class="ui-meta">{{ labels[work.status] }}</span>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+      <strong>{{ work ? (total ? '任务 '+completed+'/'+total : '当前任务') : '卡片检查与偏好' }}</strong>
+      <span v-if="work" class="work-caption">{{caption}}</span>
       <span v-if="staged.length" class="draft-count">{{ staged.length }} 份待确认</span>
       <span v-if="review?.issues.length" class="ui-meta">{{ review.issues.length }} 项待核对</span>
+      <progress v-if="total && work.status!=='done'" aria-label="任务完成进度" :max="total" :value="completed"></progress>
     </summary>
     <section v-if="work">
       <strong>{{ work.title }}</strong>
       <p v-if="work.error" class="error" role="status">{{ work.error }}</p>
       <div class="actions">
         <button v-if="work.status === 'running'" type="button" class="btn-inline" @click="run('pause')">本步后暂停</button>
-        <button v-else-if="pending && !view.busy" type="button" class="btn-inline" @click="run('resume')">继续未完成项</button>
+        <button v-else-if="work.canContinue && staged.length && !view.busy" type="button" class="btn-inline" @click="run('pause')">本次仅应用</button>
+        <button v-else-if="!view.busy && !staged.length && (pending || work.status==='paused' || work.outputs.some(o=>o.status==='applied'))" type="button" class="btn-inline" @click="run('resume')">{{pending?'继续未完成项':'继续本任务'}}</button>
         <button type="button" class="btn-inline" @click="api.jumpToMessage(work.owner)">查看要求</button>
       </div>
       <div class="actions step" v-for="(s, i) in work.steps" :key="i">
@@ -71,7 +87,7 @@ watch(text, () => { find.value = ''; replacement.value = ''; });
         </div>
         <div v-if="staged.length && !view.busy" class="actions">
           <button class="btn-inline" type="button" @click="selected = selected.length === staged.length ? [] : staged">{{ selected.length === staged.length ? '取消全选' : '全选草稿' }}</button>
-          <button v-if="selected.length" class="btn-inline btn-primary" type="button" @click="run('apply', { ids: selected })">应用所选 {{ selected.length }} 份</button>
+          <button v-if="selected.length" class="btn-inline btn-primary" type="button" @click="run('apply', { ids: selected })">{{work.canContinue && selected.length===staged.length?'应用并继续':'应用所选'}} {{ selected.length }} 份</button>
         </div>
         <section v-if="source && current && !view.busy">
           <select class="cs-native-skip" v-if="source.changes.length > 1" v-model="index" aria-label="修改项">
@@ -131,9 +147,15 @@ watch(text, () => { find.value = ''; replacement.value = ''; });
 }
 .work[open] { padding-bottom:var(--space-3); background:var(--color-surface); }
 summary { cursor:pointer; }
-.task-head { padding:var(--space-2) 0; color:var(--color-text); }
-.task-head::marker { color:var(--color-text-muted); font-size:.72rem; }
-.task-head span { display:inline-block; margin-left:var(--space-2); }
+.task-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:10px 0; color:var(--color-text); list-style:none; font-variant-numeric:tabular-nums; }
+.task-head::-webkit-details-marker {display:none}
+.task-head svg {flex:none;color:var(--color-text-muted)}
+.work[open] > .task-head svg {transform:rotate(90deg)}
+.work-caption {flex:1 1 5rem;min-width:0;color:var(--color-text-secondary);font-size:.76rem;overflow-wrap:anywhere}
+progress {flex:1 0 100%;width:100%;height:3px;margin-top:3px;appearance:none;border:0;border-radius:2px;background:var(--color-border-subtle)}
+progress::-webkit-progress-bar {background:transparent}
+progress::-webkit-progress-value {background:var(--color-accent);border-radius:2px}
+progress::-moz-progress-bar {background:var(--color-accent)}
 .draft-count { font-weight:600; color:var(--color-accent-hover); }
 section, details details { margin-top:var(--space-2); padding-top:var(--space-2); border-top:1px solid var(--color-border-subtle); }
 .work > section:first-of-type { margin-top:0; }

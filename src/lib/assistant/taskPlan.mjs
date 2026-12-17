@@ -52,6 +52,8 @@ export function startWork({ previous, cardId, user, card, continuation = false, 
       plan.decisions.push({ id: previousAnswer.id, confirmedBy: user.id, text: truncateToTokens(previousAnswer.content, 850) });
     }
   }
+  delete plan.reviewStep;
+  delete plan.hold;
   plan.owner = user.id;
   plan.single = !!revisionOf || sample.test(text);
   plan.status = 'running';
@@ -151,6 +153,31 @@ export function excludeWorkSources(plan, excluded) {
   return { ...plan, title: requests[0]?.text.slice(0, 48) || '本卡任务', requests, decisions };
 }
 
+// Only a turn that explicitly stopped at the draft boundary can resume itself.
+// Historical drafts, a later user message and any outstanding decision revoke that path.
+export function afterApplyRequest(plan, messages, appliedIds, cardId) {
+  if (!plan || !Number.isInteger(plan.reviewStep) || plan.reviewStep < 1 ||
+      plan.hold || plan.error || plan.single || plan.cardId !== cardId || !appliedIds.length) return null;
+  const owner = messages.findLast(m => m.role === 'user');
+  if (!owner || owner.id !== plan.owner || owner.modelHidden || owner.excludedFromWork) return null;
+  const outputs = messages.filter(m => m.workId === plan.id && m.assistantChange && !m.modelHidden);
+  if (!appliedIds.every(id => outputs.some(m => m.id === id && m.assistantChange.cardId === cardId &&
+      m.assistantChange.status === 'applied' && plan.steps.some(s => s.rowId === id)))) return null;
+  if (outputs.some(m => ['staged','conflict','applying'].includes(m.assistantChange.status)) ||
+      plan.steps.some(s => !['applied','done','skipped','pending'].includes(s.state))) return null;
+  return {
+    userText: owner.content, reuseExisting: true, continueWork: true, postApply:true, startStep: plan.reviewStep,
+    extraSystem: '本轮待审稿已写入当前卡。核对原始请求与已确认的补充要求，只继续尚未完成且已授权的内容。不要再次生成已应用的目标，跳过作者明确跳过的项。没有剩余工作就简短总结实际成果，不新增任务。'
+  };
+}
+
+export function workStatus(plan, hasDrafts) {
+  if (plan.steps.some(s => s.state === 'conflict')) return 'paused';
+  if (hasDrafts) return 'review';
+  if (plan.hold || plan.reviewStep || plan.error || plan.steps.some(s => unfinished(s) || ['discarded','undone'].includes(s.state))) return 'paused';
+  return 'done';
+}
+
 export function workView(plan, messages) {
   if (!plan) return null;
   const outputs = messages.filter(r => r.workId === plan.id && r.assistantChange);
@@ -158,7 +185,10 @@ export function workView(plan, messages) {
     const row = outputs.find(r => r.id === item.rowId);
     return { ...item, state: row?.assistantChange.status || item.state };
   });
-  return { ...plan, steps, done: steps.filter(s => !unfinished(s) && s.state !== 'conflict').length,
+  const owner = messages.findLast(m=>m.role==='user');
+  const canContinue = !!plan.reviewStep && !plan.hold && !plan.error && !plan.single &&
+    owner?.id===plan.owner && !owner?.modelHidden && !owner?.excludedFromWork && !steps.some(s=>['conflict','failed','discarded','undone'].includes(s.state));
+  return { ...plan, steps, canContinue, done: steps.filter(s => !unfinished(s) && s.state !== 'conflict').length,
     outputs: outputs.map(row => ({ id: row.id, label: steps.find(s => s.rowId === row.id)?.label || row.assistantChange.label || row.assistantChange.target,
       status: row.assistantChange.status, group: row.groupId || '', version: row.versionNumber || 1 })) };
 }

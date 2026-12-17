@@ -51,13 +51,60 @@ export function formatAssistantChangeValue(value) {
   }).join('\n');
 }
 
+const fieldNames = { charName:'角色名', charDesc:'场景契约', creatorNotes:'作者注释', wbName:'世界书名称',
+  charTags:'角色标签', tags:'角色标签', firstMes:'主开场白', personality:'性格', scenario:'场景', mes_example:'示例对话' };
+
+export function changeTitle(change) {
+  const ref = change.targetRef || change.target;
+  if (change.kind === 'worldbook' || ref?.kind === 'worldbook') {
+    const entry = change.after || change.before;
+    return entry?.displayName || entry?.comment || ref?.label || '世界书条目';
+  }
+  if (change.kind === 'greeting' || change.kind === 'greetingInit' || ref?.kind === 'greeting') {
+    const index = change.index ?? ref?.index;
+    const label = change.slot === 'main' || index == null || index < 0 ? '主开场白' : '备选开场白 ' + (index + 1);
+    return label + (change.kind === 'greetingInit' ? ' · 初值' : '');
+  }
+  return fieldNames[change.field || ref?.field] || change.label || ref?.label || '';
+}
+
+// Compare complete lines, keeping memory bounded even for a large pasted worldbook.
+export function changeLines(before, after) {
+  const a = before.split('\n'), b = after.split('\n');
+  const out = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length && a[i] === b[j]) {
+    out.push({ kind:'same', text:a[i++] });
+    j++;
+  }
+  let m = a.length, n = b.length;
+  while (m > i && n > j && a[m-1] === b[n-1]) { m--; n--; }
+  const width = n-j+1, size = (m-i+1)*width;
+  const cost = size <= 120000 && m>i && n>j ? new Uint32Array(size) : null;
+  const at = (x,y) => (m-x)*width+n-y;
+  if (cost) for (let x=m-1; x>=i; x--) for (let y=n-1; y>=j; y--) {
+    cost[at(x,y)] = a[x]===b[y] ? 1+cost[at(x+1,y+1)] : Math.max(cost[at(x+1,y)],cost[at(x,y+1)]);
+  }
+  while (i<m || j<n) {
+    if (i<m && j<n && a[i]===b[j]) { out.push({ kind:'same',text:a[i++] }); j++; }
+    else if (i<m && (j===n || !cost || cost[at(i+1,j)]>=cost[at(i,j+1)])) out.push({kind:'remove',text:a[i++]});
+    else out.push({kind:'add',text:b[j++]});
+  }
+  while (i<a.length) out.push({kind:'same',text:a[i++]});
+  return out;
+}
+
 function normalizeAssistantChange(change) {
   var copied = Object.assign({}, change);
   if (copied.targetRef) copied.target = copied.targetRef;
   else if (!copied.target || typeof copied.target !== 'object') copied.target = null;
+  copied.title = changeTitle(copied);
+  const empty = value => value == null || value === '' || (typeof value === 'object' && !Object.keys(value).length);
+  copied.editType = copied.operation === 'delete' || empty(copied.after) ? '清空' : empty(copied.before) ? '新增' : '修改';
+  if (copied.operation === 'delete') copied.editType = '删除';
   copied.beforeText = formatAssistantChangeValue(copied.before);
   copied.afterText = formatAssistantChangeValue(copied.after);
-  if (copied.beforeOverrides || copied.afterOverrides) {
+  if (!empty(copied.beforeOverrides) || !empty(copied.afterOverrides)) {
     copied.overridesBeforeText = formatAssistantChangeValue(copied.beforeOverrides);
     copied.overridesAfterText = formatAssistantChangeValue(copied.afterOverrides);
   }
@@ -110,7 +157,9 @@ function buildBaseMessage(m) {
   if (m && m.role === 'tool' && m.assistantChange) {
     return { kind: 'preview', id: id, assistantChange: Object.assign({}, m.assistantChange, {
       version: m.versionNumber, groupId: m.groupId, groupSize: m.groupSize,
-      changes: Array.isArray(m.assistantChange.changes) ? m.assistantChange.changes.map(normalizeAssistantChange) : [],
+      changes: Array.isArray(m.assistantChange.changes) ? m.assistantChange.changes.map((item,i) => normalizeAssistantChange({
+        ...item, targetRef: item.targetRef || (Array.isArray(m.assistantChange.targetRef) ? m.assistantChange.targetRef[i] : m.assistantChange.targetRef)
+      })) : [],
     }), showRetry: false, showReroll: false };
   }
 

@@ -13,6 +13,18 @@ function budgetError(request) {
   return request.messages;
 }
 
+function sameDraftTarget(row, call) {
+  const args = call.args || {};
+  if (['expand_character_field','replace_character_section'].includes(call.name)) {
+    return !!args.field && row.assistantChange.changes?.some(item=>item.kind==='field' && item.field===args.field);
+  }
+  if (['expand_greeting','rewrite_greeting','update_alternate_greeting'].includes(call.name)) {
+    const index = args.target === 'main' ? -1 : args.target?.alternate ?? args.target?.index ?? args.index ?? args.target;
+    return Number.isInteger(index) && row.assistantChange.changes?.some(item=>item.kind==='greeting' && item.index===index);
+  }
+  return false;
+}
+
 function canonicalArgs(value) {
   return JSON.stringify(value, (_, item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
@@ -100,6 +112,10 @@ export function createAssistantTurnGateway(send) {
         const matches = (input.plan?.steps || []).filter(item => matchesWorkStep(item, call.name, call.args));
         if (matches.some(s => s.state === 'skipped') && !matches.some(unfinished)) {
           throw new Error('已跳过此步骤。如需继续，请先在任务中恢复。');
+        }
+        if (input.postApply && input.records?.slice(current+1).some(row => row.role==='tool' &&
+            row.workId===input.plan?.id && row.assistantChange?.status==='applied' && sameDraftTarget(row,call))) {
+          throw new Error('该目标在本轮已应用，已阻止重复生成。需要修改时请明确提出新的要求。');
         }
         const duplicate = input.records?.some((row, i) => row.role === 'tool'
           && (i > current || (input.plan?.id && row.workId === input.plan.id &&

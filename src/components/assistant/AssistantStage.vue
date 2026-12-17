@@ -45,7 +45,7 @@ function scrollToBottom(force) {
 function onScroll() {
   var el = messagesEl.value;
   if (!el) return;
-  showLatest.value = el.scrollHeight - el.scrollTop - el.clientHeight >= 160;
+  showLatest.value = el.scrollHeight - el.scrollTop - el.clientHeight >= 80;
 }
 
 function onMessagesScroll() {
@@ -77,14 +77,20 @@ watch(function () { return panelView.value.historyJump && panelView.value.histor
   });
 });
 
-watch(function () { return views.value; }, function () {
-  var el = messagesEl.value;
-  var nearBottom = el && el.scrollHeight - el.scrollTop - el.clientHeight < 160;
-  var force = initialScroll && views.value.length > 0;
-  if (force) initialScroll = false;
-  if (nearBottom || force) scrollToBottom(force);
-}, { flush: 'post' });
-watch(function () { return view.value.pendingHint; }, function () { scrollToBottom(); }, { flush: 'post' });
+watch(() => panelView.value.cardId, () => { initialScroll = true; showLatest.value = false; });
+// Measure the old log before Vue appends a tall draft. Never pull a reader away from earlier messages.
+watch([views, () => view.value.pendingHint], () => {
+  const el = messagesEl.value;
+  if (!el || loadingOlder) return;
+  const first = initialScroll && views.value.length > 0;
+  if (first) initialScroll = false;
+  const follow = first || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  nextTick(() => {
+    if (loadingOlder || el !== messagesEl.value) return;
+    if (follow) el.scrollTop = el.scrollHeight;
+    onScroll();
+  });
+}, { flush: 'pre' });
 
 onMounted(function () {
   if (views.value.length) initialScroll = false;
