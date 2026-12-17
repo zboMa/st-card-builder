@@ -137,8 +137,11 @@ export function createCardStateMachine(state) {
     state.worldbookLegacyCleared = !!wbLoad.legacyCleared;
     state.regexScripts = d.regexScripts || [];
     state.tavernHelperScripts = Array.isArray(d.tavernHelperScripts) ? d.tavernHelperScripts : [];
+    state.retainedST = d.retainedST ? structuredClone(d.retainedST) : null;
+    state.workDesign = d.workDesign ? structuredClone(d.workDesign) : null;
     state.cardBuilderExtensions = Object.assign({}, d.cardBuilderExtensions || {});
     state.activeAvatarId = String(d.activeAvatarId || '').trim();
+    state.altGreetingIds = d.altGreetingIds?.slice() || [];
     state.altGreetings = d.altGreetings || [];
     state.greetingInitMain = d.greetingInitMain && typeof d.greetingInitMain === 'object' ? d.greetingInitMain : {};
     state.greetingInitAlts = Array.isArray(d.greetingInitAlts) ? d.greetingInitAlts : [];
@@ -219,8 +222,11 @@ export function createCardStateMachine(state) {
     state.worldbookEntries = [];
     state.regexScripts = [];
     state.tavernHelperScripts = [];
+    state.retainedST = null;
+    state.workDesign = null;
     state.cardBuilderExtensions = {};
     state.activeAvatarId = '';
+    state.altGreetingIds = [];
     state.altGreetings = [];
     state.greetingInitMain = {};
     state.greetingInitAlts = [];

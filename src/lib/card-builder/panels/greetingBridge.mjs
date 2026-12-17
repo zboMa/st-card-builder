@@ -119,7 +119,7 @@ export function createGreetingBridge(ctx) {
     var list = (cardState().altGreetings || []).slice();
     if (index < 0 || index >= list.length) return;
     list[index] = String(text == null ? '' : text);
-    setGreetingFields({ altGreetings: list });
+    setGreetingFields({ altGreetings: list, altOrder:list.map((_,i)=>i) });
     publishFast();
     saveSoon();
   }
@@ -146,7 +146,7 @@ export function createGreetingBridge(ctx) {
     while (inits.length < list.length) inits.push({});
     list.splice(index, 1);
     inits.splice(index, 1);
-    setGreetingFields({ altGreetings: list, greetingInitAlts: inits });
+    setGreetingFields({ altGreetings: list, greetingInitAlts: inits, altOrder:list.map((_,i)=>i<index?i:i+1) });
     resetOpenAlts(list.length);
     publish({ resetDrafts: true });
     saveSoon();
@@ -165,7 +165,7 @@ export function createGreetingBridge(ctx) {
     var init = inits[index];
     inits[index] = inits[next];
     inits[next] = init;
-    setGreetingFields({ altGreetings: list, greetingInitAlts: inits });
+    setGreetingFields({ altGreetings: list, greetingInitAlts: inits, altOrder:list.map((_,i)=>i===index?next:i===next?index:i) });
     resetOpenAlts(list.length);
     publish({ resetDrafts: true });
     saveSoon();

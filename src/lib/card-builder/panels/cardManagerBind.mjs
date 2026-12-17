@@ -3,6 +3,7 @@
  * 列表/筛选/工具栏/菜单的 DOM 交互已迁到 Vue，这里只保留事件、助手 API、保存冲刷。
  */
 
+import { needsKeys } from '../../worldbook/entryChecks.mjs';
 import { buildExportChecklist } from '../exportChecklist.mjs';
 import { buildCardJSONFromDraft, draftDisplayName } from '../state.mjs';
 import { engineTryAllowed } from '../../actionEngine/helpers.mjs';
@@ -162,7 +163,7 @@ export function attachCardManagerBind(ctx, s, panel) {
           hasAvatar: !!(ctx.state.avatarInIdb || ctx.state.avatarBase64),
           worldbookCount: wb.length,
           worldbookNoKeys: wb.filter(function (e) {
-            return e && e.enabled !== false && (!e.keys || !e.keys.length);
+            return needsKeys(e);
           }).length,
           altGreetingCount: Array.isArray(window.__altGreetings__) ? window.__altGreetings__.length : 0,
         });

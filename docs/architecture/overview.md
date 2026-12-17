@@ -2,6 +2,12 @@
 
 > SoT：壳层启动、布局、状态桥、模块地图。UI 细节见 [`../ui/design-system.md`](../ui/design-system.md)；同步见 [`../systems/cloud-sync.md`](../systems/cloud-sync.md)。
 
+## 开发启动
+
+开发服务默认使用 `127.0.0.1:18826`。Vite 预构建 Vue 岛与主程序共享的依赖，无需等待整页模块扫描结束。Windows 下 `scripts/devVite.mjs` 为预构建中的依赖包相对脚本路径提供 Node 解析，避免 esbuild 读取磁盘根目录失败。应用源码、资源和包名仍由原解析链处理。
+
+使用本机 API 时先运行 `npm run server:dev`，再启动 `npm run dev`。代理目标在启动时决定。显式指定的 `DEV_API_PROXY` 优先。Windows 识别到本机 8787 的健康接口属于本项目时使用回环地址，否则查询 WSL 地址。没有 WSL 时回退回环地址。其他系统默认使用回环地址。开发代理不改变生产环境配置。
+
 ## 运行形态
 
 - **Astro 5** 静态站：`src/pages/index.astro`（主站）、`src/pages/admin.astro`（管理端）

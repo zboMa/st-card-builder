@@ -127,6 +127,7 @@ export function normalizeDraftEntry(raw) {
     if (raw.outlineType != null) out.outlineType = String(raw.outlineType);
     if (raw.outlineLinks != null) out.outlineLinks = Array.isArray(raw.outlineLinks) ? raw.outlineLinks.slice() : [];
     if (raw.outlineBlurb != null) out.outlineBlurb = String(raw.outlineBlurb);
+    if (Array.isArray(raw.gates) && raw.gates.length) out.gates=raw.gates.filter(g=>g && typeof g.hash==='string' && Number.isInteger(g.size) && g.size>0).map(g=>({...g}));
     if (raw.job != null && String(raw.job).trim()) out.job = String(raw.job).trim();
     if (raw.group != null && String(raw.group).trim()) out.group = String(raw.group).trim();
     if (raw.reads != null && String(raw.reads).trim()) out.reads = String(raw.reads).trim();
@@ -273,7 +274,7 @@ export function entryStComment(entry) {
       if (entry.kind === 'novel_person' && name.indexOf('[小说人物]') !== 0 && name.indexOf('[人物]') !== 0) {
         return stCommentForNovelKind(entry.kind, name);
       }
-      return stCommentForNovelKind(entry.kind, name.replace(/^\[小说\w+\]\s*/, ''));
+      return stCommentForNovelKind(entry.kind, name.replace(/^(?:\[(?:小说)?人物\]\s*)+/, '').replace(/^\[小说\w+\]\s*/, ''));
     }
   }
   if (entry.kind === 'corruption_archive') {
@@ -306,6 +307,7 @@ function admissionExtras(stRow) {
   var ext = stRow.extensions && typeof stRow.extensions === 'object' ? stRow.extensions : {};
   var stcb = ext.stcb && typeof ext.stcb === 'object' ? ext.stcb : {};
   var extras = {};
+  if (Array.isArray(stcb.gates)) extras.gates=stcb.gates;
   var job = stRow.job != null ? stRow.job : stcb.job;
   var reads = stRow.reads != null ? stRow.reads : stcb.reads;
   var group = stRow.group != null ? stRow.group : ext.group;
@@ -334,6 +336,7 @@ export function fromStImportEntry(stRow) {
     stRow = Object.assign({}, stRow, { position: resolveEntryPosition(stRow) });
   }
   var comment = String(stRow.comment || '').trim();
+  comment = comment.replace(/^(?:\[(?:小说)?人物\]\s*){2,}/,'[人物] ');
   var reg = matchRegistryImportByComment(comment);
   var dyn = reg ? null : matchDynamicImportByComment(comment);
   var stParams = normalizeStParams(stRow, {});
@@ -357,9 +360,11 @@ export function fromStImportEntry(stRow) {
     }, stParams, extras));
   }
   var uid = newWorldbookEntryId();
+  const type = normalizeOutlineType(stRow.extensions?.stcb?.outlineType);
   return normalizeDraftEntry(Object.assign({
     id: uid,
-    kind: 'user',
+    kind: type ? outlineKindFromType(type) : 'user',
+    ...(type ? {outlineType:type} : {}),
     owner: WB_OWNER.user,
     ownerSlot: uid,
     displayName: comment,

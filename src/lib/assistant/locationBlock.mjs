@@ -5,6 +5,7 @@
 import { countValidSelection, loadChatSession } from '../chatRuntime/chatSession.mjs';
 
 var VIEW_LABELS = {
+  'work-design': '作品设计',
   character: '角色设定',
   worldbook: '世界书',
   'chat-playground': '角色试聊',
@@ -32,7 +33,7 @@ export function buildLocationBlock(ctx) {
   var c = ctx || {};
   var draftId = String(c.draftId || '');
   var shortId = draftId.length > 8 ? draftId.slice(0, 8) + '…' : draftId;
-  var session = draftId ? loadChatSession(draftId) : { messages: [], selection: { messageIds: [] } };
+  var session = draftId ? loadChatSession(c.sessionId || draftId) : { messages: [], selection: { messageIds: [] } };
   var msgCount = (session.messages || []).length;
   var selCount = countValidSelection(session);
   var lines = [

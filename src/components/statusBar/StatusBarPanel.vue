@@ -1,7 +1,11 @@
 <script setup>
-import { onMounted } from 'vue';
+import { computed,onMounted } from 'vue';
 import { useStore } from '@nanostores/vue';
 import { statusBarStore } from '../../lib/store/statusBarStore.mjs';
+import ManualVariables from './ManualVariables.vue';
+import { stateVersion,cardState } from '../../lib/store/cardStore.mjs';
+const version = useStore(stateVersion);
+const draftId=computed(()=>{version.value;return cardState().draftId});
 import StatusBarTree from './StatusBarTree.vue';
 
 const ui = useStore(statusBarStore);
@@ -56,6 +60,7 @@ onMounted(() => {
       <button type="button" class="btn btn-inline" id="sbBtnSampleFloors" :disabled="ui.busy.sample" @click="api()?.generateSampleFloors()">生成3楼样例变量数据</button>
     </div>
 
+    <ManualVariables :key="draftId" />
     <div class="sb-layout">
       <ol class="sb-rail">
         <li class="sb-step" data-sb-step="1">

@@ -2,6 +2,17 @@
 
 > SoT：本文 + `src/lib/assistant/characterFields.mjs` + 导出路径 `src/lib/card-builder/state.mjs`。
 
+## 外部角色卡往返
+
+世界书条目的 `extensions.stcb.outlineType` 保留可识别的条目类型，`extensions.stcb.gates` 保存已落实的条件及片段定位信息。旧卡缺少类型时沿用兼容识别，不重复添加人物前缀。第三方编辑器可能丢弃扩展。备选开场的 `altGreetingIds` 保存于作品草稿，用于编辑、排序和删除后的关联追踪。试聊会话仍按开场文本与初值区分。
+
+`cardInterchange.mjs` 在导入和版本恢复时将以下非空数据收在草稿 `retainedST`，再由统一导出路径写回 ST 的 `data`。顶层兼容字段同步输出性格、场景和对话示例。
+
+- `personality`、`scenario`、`mes_example`、`system_prompt`、`post_history_instructions`
+- `creator`、`nickname`、`creator_notes_multilingual`、`source`、`assets`、`group_only_greetings`、`creation_date`、`modification_date`
+
+保留范围以上述字段为限，资源引用不会自动下载。试聊可使用性格、场景、示例和原卡系统提示。原卡历史指令仅供往返，编辑作者注释仍使用 `creatorNotes`。作品设计 `workDesign` 仅属于草稿。
+
 ## 助手 / UI 规范字段
 
 | 规范名 | 含义 |

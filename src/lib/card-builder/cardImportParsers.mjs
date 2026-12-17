@@ -3,6 +3,8 @@
  * 从 cardManagerPanelBoot 抽出，供 Vue 工具栏调用，可单测纯函数。
  */
 
+import { retainedData } from './cardInterchange.mjs';
+
 export function normalizeCardJSON(json) {
   if (json && json.spec === 'chara_card_v3' && json.data) return json;
   if (json && json.data && json.data.name) {
@@ -37,9 +39,10 @@ export function normalizeCardJSON(json) {
         post_history_instructions: '',
         tags: json.tags || [],
         creator: '',
+        ...retainedData(json),
         character_version: (json.character_version || (json.data && json.data.character_version) || '1.0'),
         alternate_greetings: json.alternate_greetings || [],
-        extensions: { world: '', regex_scripts: [] },
+        extensions: json.extensions || { world: '', regex_scripts: [] },
         character_book: json.character_book || { name: '', entries: [] },
       },
     };

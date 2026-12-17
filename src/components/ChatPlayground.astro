@@ -1,9 +1,14 @@
 ---
+import { scopeFields } from '../lib/adult/selectionScope.mjs';
 ---
 <!-- 试聊：右上角仅「配置」；点开自顶部滑出浮层（温度/长度/调试/重置等） -->
 <div class="panel chat-playground">
   <div class="chat-panel-header panel-header">
     <h2>角色试聊</h2>
+    <label class="chat-opening">
+      <span>试聊开场</span>
+      <select id="chatOpening" class="cs-native-skip" aria-label="试聊开场，各自保存记录" hidden></select>
+    </label>
     <div class="chat-header-actions">
       <button type="button" id="btnChatConfig" class="chat-config-link" aria-expanded="false" aria-controls="chatConfigDrawer">配置</button>
     </div>
@@ -29,10 +34,17 @@
         <button id="btnChatSelect" class="btn btn-sm btn-ghost btn-chat-ctrl" type="button">选段…</button>
         <button id="btnChatPromote" class="btn btn-sm btn-ghost btn-chat-ctrl" type="button">归档到 Story</button>
       </div>
-      <details>
+      <details class="adult-scope">
         <summary>成人配置情境复测</summary>
-        <label><input id="chatAdultScopeOn" type="checkbox"/>本次试聊按当前面板配置和指定情境筛选总纲</label>
-        {Object.entries({person:'在场人物',partner:'关系对象',opening:'开场',place:'地点',stage:'关系阶段'}).map(([key,label]) => <label>{label}<input class="ui-input" data-chat-adult-scope={key}/></label>)}
+        <label class="adult-scope-check">
+          <input id="chatAdultScopeOn" type="checkbox" />
+          <span>本次试聊按当前面板配置和指定情境筛选总纲</span>
+        </label>
+        <div class="adult-scope__fields">
+          {Object.entries(scopeFields).map(([key,label]) => (
+            <label>{label}<input type="text" class="ui-input" data-chat-adult-scope={key} /></label>
+          ))}
+        </div>
       </details>
       <div class="chat-controls">
         <div class="chat-settings-bar">

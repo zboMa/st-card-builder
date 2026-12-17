@@ -4,7 +4,9 @@ import { useStore } from '@nanostores/vue';
 import { stateVersion, cardStore } from '../../lib/store/cardStore.mjs';
 import { adultUiStore } from '../../lib/store/adultStore.mjs';
 import { CORRUPTION_ARC_BRIEFS } from '../../lib/corruptionProgress.mjs';
-import {scopeFields,missingConditions} from '../../lib/adult/selectionScope.mjs';
+import { castOf } from '../../lib/card-builder/workDesign.mjs';
+import { countTokens } from '../../lib/assistant/contextManager.mjs';
+import {scopeFields,writeSelectionNote,missingConditions} from '../../lib/adult/selectionScope.mjs';
 import AdultDashedList from './AdultDashedList.vue';
 import AdultSelect from './AdultSelect.vue';
 import AdultAddModal from './AdultAddModal.vue';
@@ -26,8 +28,26 @@ const changes = computed(() => {
 });
 const sceneRows = computed(() => ['flavor','ntl','posture','speech'].flatMap(kind => {
   if (kind === 'ntl' ? !st.value.ntlEnabled : !st.value.nsfwEnabled) return [];
-  return data.value.lists[kind].map(row => ({...row,reason:missingConditions(row.scope || {},scene.value).join('、')}));
+  return data.value.lists[kind].map((row,index) => ({...row,kind,index,reason:missingConditions(row.scope || {},scene.value).join('、')}));
 }));
+const people=computed(()=>castOf(st.value).filter(c=>c.id!=='player'));
+const inspect=ref(false);
+const sceneText=computed(()=>{
+  if (!inspect.value) return '';
+  version.value;
+  return (api().trialEntries?.([],scene.value)||[]).map(e=>e.content).join('\n\n');
+});
+function restrict(row,mode) {
+  const scope={...row.scope};
+  const name=scene.value.person;
+  if (!name) return;
+  const except=new Set(String(scope.excludePeople||'').split(/[,，、]/).map(x=>x.trim()).filter(Boolean));
+  if(mode==='only') {scope.person=name;except.delete(name)}
+  if(mode==='exclude') {except.add(name);if(scope.person===name)scope.person=''}
+  if(mode==='inherit') {except.delete(name);if(scope.person===name)scope.person=''}
+  scope.excludePeople=[...except].join('、');
+  onNote(row.kind,row.index,writeSelectionNote(scope,row.note));
+}
 function archiveMode(kind) {
   return st.value.cardBuilderExtensions?.['st-builder.archiveModes']?.[kind] || (st.value[kind+'SelectedNames']?.length ? 'selected' : 'general');
 }
@@ -51,6 +71,7 @@ const data = computed(function () {
 
 watch(() => st.value.draftId,() => {
   scene.value = {};
+  inspect.value=false;
   showPreview.value = false;
   regenerateArchives.value = false;
   excluded.value = [];
@@ -427,25 +448,123 @@ function onNote(kind, idx, value) {
       <span class="char-nsfw-subtitle" style="margin-top:4px;display:block;">预览会显示各类总纲的变化和篇幅。应用后随卡导出；逐人档案可单独选择重写。</span>
     </div>
 
-    <section v-if="showPreview" aria-label="体系更新预览">
-      <h3>本次更新</h3>
-      <div v-for="row in changes" :key="row.slot">
-        <label><input type="checkbox" :checked="!excluded.includes(row.slot)" @change="excluded = $event.target.checked ? excluded.filter(slot => slot !== row.slot) : [...excluded,row.slot]"/>
-          {{ row.label }} · {{ row.status }} · {{ row.chars }} 字
+    <div class="adult-preview-area">
+      <section v-if="showPreview" class="adult-update" aria-label="体系更新预览">
+        <h3>本次更新</h3>
+        <label v-for="row in changes" :key="row.slot" class="adult-update__row">
+          <input type="checkbox" :checked="!excluded.includes(row.slot)"
+            @change="excluded = $event.target.checked ? excluded.filter(slot => slot !== row.slot) : [...excluded,row.slot]" />
+          <span>{{ row.label }}</span>
+          <span class="ui-meta">{{ row.status }} · {{ row.chars }} 字</span>
         </label>
-      </div>
-      <label><input type="checkbox" v-model="regenerateArchives"/>同时重新生成已启用的进度档案（可能覆盖档案内手改）</label>
-      <p>普通人物正文保留原稿。调整面板后，已有总纲须应用更新才会改变。</p>
-      <button type="button" class="btn-inline" data-adult-digest-apply @click="api().generateDigest({regenerateArchives,slots: changes.filter(row => !excluded.includes(row.slot)).map(row => row.slot)})">应用更新</button>
-      <button type="button" class="btn-inline" @click="showPreview = false">关闭预览</button>
-    </section>
-    <details>
-      <summary>按人物与场景预览作用范围</summary>
-      <label v-for="(label,key) in scopeFields" :key="key">{{ label }}
-        <input v-model="scene[key]" class="ui-input" :aria-label="label"/>
-      </label>
-      <p v-for="row in sceneRows" :key="row.id">{{ row.title }} · {{ row.reason ? '未满足 · '+row.reason : '适用' }}</p>
-    </details>
+        <label class="adult-scope-check">
+          <input type="checkbox" v-model="regenerateArchives" />
+          <span>同时重新生成已启用的进度档案<span class="adult-update__warning">（可能覆盖档案内手改）</span></span>
+        </label>
+        <p class="ui-hint">普通人物正文保留原稿。调整面板后，已有总纲须应用更新才会改变。</p>
+        <div class="adult-update__actions">
+          <button type="button" class="btn-inline btn-primary" data-adult-digest-apply
+            @click="api().generateDigest({regenerateArchives,slots: changes.filter(row => !excluded.includes(row.slot)).map(row => row.slot)})">应用更新</button>
+          <button type="button" class="btn-inline" @click="showPreview = false">关闭预览</button>
+        </div>
+      </section>
+      <details class="adult-scope">
+        <summary>按人物与场景预览作用范围</summary>
+        <div class="adult-scope__fields">
+          <label v-for="(label,key) in scopeFields" :key="key">{{ label }}
+            <input type="text" v-model="scene[key]" class="ui-input" :aria-label="label" />
+          </label>
+        </div>
+        <div v-if="people.length" class="adult-person-line">
+          <span class="ui-meta">按人物查看</span>
+          <button v-for="c in people" type="button" class="btn-inline" :key="c.id" :aria-pressed="scene.person===c.name" @click="scene.person=c.name">{{ c.name }}</button>
+        </div>
+        <ul v-if="sceneRows.length" class="adult-scope__results">
+          <li v-for="row in sceneRows" :key="row.kind+row.id">
+            <span class="ui-status-tip" :class="row.reason ? 'is-warn' : 'is-ok'">{{ row.reason ? '未满足' : '适用' }}</span>
+            <span>{{ row.title }} · {{row.scope.person?'指定人物':row.scope.excludePeople?'部分排除':'继承'}}</span>
+            <span v-if="row.reason" class="ui-meta">{{ row.reason }}</span>
+            <div class="adult-person-line" v-if="people.some(c=>c.name===scene.person)&&(!row.scope.person||row.scope.person===scene.person)">
+              <button class="btn-inline" type="button" @click="restrict(row,'inherit')">继承</button>
+              <button class="btn-inline" type="button" @click="restrict(row,'only')">仅限此人</button>
+              <button class="btn-inline" type="button" @click="restrict(row,'exclude')">排除此人</button>
+            </div>
+          </li>
+        </ul>
+        <p v-else class="ui-hint">当前没有可预览的条目。启用配置并添加条目后，可在这里查看适用条件。</p>
+        <details @toggle="e=>inspect=e.target.open">
+          <summary>情境复测总纲与用量</summary>
+          <p class="ui-hint">按本次场景临时组装，约 {{countTokens(sceneText)}} tokens。上方的继承与排除会修改条目范围，已有手写总纲保持原样。</p>
+          <pre class="scope-text">{{sceneText||'没有适用的总纲'}}</pre>
+        </details>
+      </details>
+    </div>
     <AdultAddModal />
   </div>
 </template>
+
+<style scoped>
+.adult-person-line {display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);margin-block:var(--space-2);grid-column:2/-1}
+.adult-person-line [aria-pressed=true] {color:var(--color-accent);font-weight:700}
+.scope-text {white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem;overflow:auto;font:inherit}
+.adult-scope > .ui-hint { margin-top: var(--space-3); }
+.adult-scope__results {
+  padding: 0;
+  margin: var(--space-3) 0 0;
+  list-style: none;
+}
+.adult-scope__results li {
+  display: grid;
+  grid-template-columns: 4rem minmax(0,1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+.adult-scope__results li + li { margin-top: var(--space-2); }
+.adult-scope__results .ui-status-tip {
+  margin-top: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  text-align: center;
+  font-weight: 600;
+  font-size: .73rem;
+}
+.adult-scope__results .is-ok { background: var(--color-success-soft); }
+.adult-scope__results .is-warn { background: var(--color-warning-soft); color: var(--color-text-label); }
+.adult-scope__results .ui-meta { grid-column: 2; }
+@container adult-scope (min-width: 36rem) {
+  .adult-scope__results li { grid-template-columns: 4rem minmax(0, 1fr) minmax(0, 2fr); }
+  .adult-scope__results .ui-meta { grid-column: 3; }
+}
+.adult-update {
+  padding: var(--space-3);
+  margin-block: var(--space-3);
+  border: 1px solid var(--color-accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-inset);
+  overflow-wrap: anywhere;
+}
+.adult-update h3 { margin: 0 0 var(--space-2); font-size: .84rem; }
+.adult-update__row {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: .8rem;
+  cursor: pointer;
+}
+.adult-update__row input[type="checkbox"] { margin: 0; }
+.adult-update__row .ui-meta { font-variant-numeric: tabular-nums; }
+.adult-update .adult-scope-check { margin-top: var(--space-3); }
+.adult-update__warning { color: var(--color-danger); }
+.adult-update__actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+.adult-update__actions .btn-inline { min-height: 28px; }
+</style>

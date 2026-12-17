@@ -5,7 +5,7 @@
 import { detectCardJourneySteps, renderJourneyTipHtml, bindCardJourneyTip } from './cardJourney.mjs';
 
 function journeyOptsFromCtx(ctx) {
-  var o = {};
+  var o = window.__workDesign__?.progress?.() || {};
   try {
     if (window.__novelWorkshopBridge__ && window.__novelWorkshopBridge__.getNovel) {
       var nb = window.__novelWorkshopBridge__.getNovel();
@@ -34,6 +34,7 @@ export function installCardJourneyRefresh(ctx) {
   var refresh = function() { refreshCardJourneyTip(ctx); };
   window.addEventListener('card-builder-data-changed', refresh);
   window.addEventListener('card-draft-changed', refresh);
+  window.addEventListener('card-work-progress', refresh);
   window.addEventListener('worldbook-changed', refresh);
   refresh();
 }

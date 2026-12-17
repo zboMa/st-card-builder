@@ -6,6 +6,7 @@ import {
   mergeCandidatesIntoDesign,
   corruptionProgressGap,
 } from './inferFromCard.mjs';
+import { renderInitYaml } from './greetingInit.mjs';
 import { STATUS_BAR_EXT_KEY } from '../statusBar.mjs';
 import { buildGroupedUpdateRules } from '../statusBarBuild.mjs';
 import { meterCheckLines } from './meterUpdateRules.mjs';
@@ -290,7 +291,9 @@ export function initVariableCardPanel(ctx) {
     var parts = ['📛 ' + (name || '?')];
     if (wbArr.length > 0) parts.push('📖 ' + wbArr.length + '条');
 
-    var existingDesign = parseExistingMvuDesign(wbArr);
+    const saved=readExtension(MVU_EXT_KEY);
+    var existingDesign = saved?.variables?.length && saved.variables.every(v=>v.default!==undefined)
+      ? structuredClone(saved) : parseExistingMvuDesign(wbArr);
     if (existingDesign) {
       gen.design = existingDesign;
       gen.summary = existingDesign.summary;
@@ -497,6 +500,7 @@ export function initVariableCardPanel(ctx) {
     }
     return {
       path: normalizedPath,
+      hidden: v.hidden===true,
       type: type,
       default: def,
       min: v.min,
@@ -619,31 +623,10 @@ export function initVariableCardPanel(ctx) {
     });
   }
 
-  function yamlScalar(value) {
-    if (value === null) return 'null';
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-    if (Array.isArray(value)) return value.length ? JSON.stringify(value) : '[]';
-    if (typeof value === 'object') return '{}';
-    var s = String(value);
-    if (!s) return '""';
-    if (/[:#{}\[\],&*?|\-<>=!%@`]|^\s|\s$/.test(s)) return JSON.stringify(s);
-    return s;
-  }
-
-  function renderYamlValue(value, indent) {
-    var pad = ' '.repeat(indent);
-    if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
-      return '\n' + Object.keys(value).map(function(k) {
-        return pad + k + ':' + renderYamlValue(value[k], indent + 2);
-      }).join('\n');
-    }
-    return ' ' + yamlScalar(value);
-  }
-
   function buildInitYaml(design) {
     var root = {};
     design.variables.forEach(function(v) { setNested(root, v.path, v.default); });
-    return Object.keys(root).map(function(k) { return k + ':' + renderYamlValue(root[k], 2); }).join('\n');
+    return renderInitYaml(root);
   }
 
   function buildUpdateRules(design) {
@@ -739,13 +722,14 @@ export function initVariableCardPanel(ctx) {
           path: v.path,
           type: v.type,
           description: v.description,
-          check: Array.isArray(v.check) ? v.check.slice(0, 3) : []
+          default:v.default, min:v.min, max:v.max, options:v.options, hidden:v.hidden, format:v.format,
+          check: Array.isArray(v.check) ? v.check.slice() : []
         };
       })
     };
     var prevExt = readExtension(MVU_EXT_KEY);
     var extChanged = JSON.stringify(prevExt || null) !== JSON.stringify(extPayload);
-    if (extChanged) writeExtension(MVU_EXT_KEY, extPayload);
+    if (extChanged && (options.inject !== false || !prevExt?.variables?.length)) writeExtension(MVU_EXT_KEY, extPayload);
 
     publishDesign(design, {
       checklist: options.checklist || buildResultChecklist(design),
@@ -1103,9 +1087,9 @@ export function initVariableCardPanel(ctx) {
       payload = payload || {};
       return applyExternalDesign({
         design: payload.design || payload,
-        source: 'assistant',
+        source: payload.design?.source === 'manual' ? 'manual' : 'assistant',
         inject: payload.inject !== false,
-        message: '助手已注入 MVU 变量卡',
+        message: payload.design?.source === 'manual' ? '已写入手动设计的变量' : '助手已注入 MVU 变量卡',
       });
     },
     patchNode: function(opts) {

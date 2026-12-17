@@ -568,6 +568,112 @@
   border-radius: var(--radius-sm) !important;
 }
 
+/* 世界与限定、条目编辑和试聊抽屉共用。按实际面板宽度排列。 */
+.adult-scope {
+  container: adult-scope / inline-size;
+  min-width: 0;
+  margin-block: var(--space-3);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+  font-size: .8rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.adult-scope[open] {
+  padding-bottom: var(--space-3);
+  border-color: var(--color-accent-border);
+}
+.adult-scope > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: 10px;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  list-style: none;
+  cursor: pointer;
+}
+.adult-scope > summary::-webkit-details-marker { display: none; }
+.adult-scope > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 1px 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.adult-scope[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+.adult-scope[open] > summary,
+.adult-scope > summary:hover { color: var(--color-accent-hover); }
+.adult-scope > summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+  border-radius: var(--radius-sm);
+}
+.adult-scope > summary .ui-meta {
+  flex: 1;
+  min-width: 0;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adult-scope__fields {
+  display: grid;
+  gap: var(--space-2) var(--space-3);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@container adult-scope (max-width: 48rem) {
+  .adult-scope__fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container adult-scope (max-width: 31rem) {
+  .adult-scope__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adult-scope__fields:not(.adult-scope__fields--extra) > label:last-child { grid-column: 1/-1; }
+}
+@container adult-scope (max-width: 16rem) {
+  .adult-scope__fields { grid-template-columns: minmax(0, 1fr); }
+}
+.adult-scope__fields--extra {
+  margin-top: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+.adult-scope .adult-scope__fields > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text-label);
+  font-size: .76rem;
+  font-weight: 550;
+}
+.adult-scope__fields input[type="text"] {
+  min-width: 0;
+  margin: 0;
+  padding: 7px 10px;
+  font-size: .83rem;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.adult-scope__fields input[type="text"]:not(:focus) { border-color: var(--color-border); }
+.adult-scope-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-block: var(--space-1) var(--space-3);
+  font-size: .78rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.adult-scope-check input[type="checkbox"] { margin: 2px 0 0; }
+
 /* —— 空态 / 提示行 —— */
 .ui-hint {
   font-size: 0.75rem;

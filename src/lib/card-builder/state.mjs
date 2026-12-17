@@ -1,3 +1,5 @@
+import { importSnapshot, retainedData } from './cardInterchange.mjs';
+import { draftDesign } from './workDesign.mjs';
 import {adultConfigSnapshot} from '../adult/configSnapshot.mjs';
 import {buildAdultSystemDigest, isSystemDigestEntry} from '../adult/systemDigest.mjs';
 /**
@@ -7,6 +9,7 @@ import { normalizeCharTags } from '../charTags.mjs';
 import {
   getDefaultWBEntryV2,
   normalizeDraftEntry,
+  outlineTypeFromKind,
   toStExportEntry,
   normalizeWorldbookEntriesForDraft,
 } from '../worldbook/worldbookEntryBridge.mjs';
@@ -34,9 +37,12 @@ export function createDefaultCardState() {
     worldbookEntries: [],
     regexScripts: [],
     tavernHelperScripts: [],
+    retainedST: null,
+    workDesign: null,
     cardBuilderExtensions: {},
     activeAvatarId: '',
     altGreetings: [],
+    altGreetingIds: [],
     /** 主开场相对世界书保底的初始值差异，path → value */
     greetingInitMain: {},
     /** 与 altGreetings 下标对齐的差异表 */
@@ -97,9 +103,12 @@ export function buildDraftSnapshot(state) {
     worldbookEntries: s.worldbookEntries || [],
     regexScripts: s.regexScripts || [],
     tavernHelperScripts: s.tavernHelperScripts || [],
+    ...draftDesign(s.workDesign),
+    ...importSnapshot(s.retainedST),
     cardBuilderExtensions: Object.assign({}, s.cardBuilderExtensions || {}),
     activeAvatarId: String(s.activeAvatarId || '').trim(),
     altGreetings: s.altGreetings || [],
+    ...(s.altGreetingIds?.length ? {altGreetingIds:s.altGreetingIds.slice()} : {}),
     greetingInitMain: copyOverrideMap(s.greetingInitMain),
     greetingInitAlts: Array.isArray(s.greetingInitAlts)
       ? s.greetingInitAlts.map(function(item) { return copyOverrideMap(item); })
@@ -209,6 +218,7 @@ export function normalizeWBEntry(entry) {
 export function buildCardJSONFromDraft(d) {
   d = d || {};
   var entries = Array.isArray(d.worldbookEntries) ? d.worldbookEntries : [];
+  const original = retainedData(d.retainedST);
   const ext = {...d.cardBuilderExtensions};
   const snapshotKey = 'st-builder.adultConfig';
   if (typeof d.nsfwEnabled === 'boolean' || typeof d.ntlEnabled === 'boolean') {
@@ -221,6 +231,9 @@ export function buildCardJSONFromDraft(d) {
     var src = normalizeDraftEntry(e);
     var st = toStExportEntry(src);
     var stcb = {};
+    const outline = outlineTypeFromKind(src.kind);
+    if (outline) stcb.outlineType = outline;
+    if (src.gates?.length) stcb.gates=src.gates;
     if (src.job) stcb.job = src.job;
     if (src.reads) stcb.reads = src.reads;
     var extensions = {
@@ -286,10 +299,10 @@ export function buildCardJSONFromDraft(d) {
   return {
     name: cn,
     description: d.charDesc || '',
-    personality: '',
-    scenario: '',
+    personality: original.personality || '',
+    scenario: original.scenario || '',
     first_mes: firstMesOut,
-    mes_example: '',
+    mes_example: original.mes_example || '',
     creatorcomment: d.creatorNotes || '',
     avatar: 'none',
     talkativeness: '0.5',
@@ -309,6 +322,7 @@ export function buildCardJSONFromDraft(d) {
       post_history_instructions: '',
       tags: tags.slice(),
       creator: '',
+      ...original,
       character_version: characterVersion,
       alternate_greetings: altG,
       extensions: ext,
@@ -319,6 +333,7 @@ export function buildCardJSONFromDraft(d) {
 
 export function generateCardJSON(state) {
   return buildCardJSONFromDraft({
+    retainedST: state.retainedST,
     charName: state.charName,
     wbName: state.wbName,
     charDesc: state.charDesc,

@@ -38,21 +38,23 @@ watch(text, () => { find.value = ''; replacement.value = ''; });
 
 <template>
   <details class="work" v-if="view.cardId">
-    <summary>
+    <summary class="task-head">
       <strong>{{ work ? '任务 ' + work.done + '/' + work.steps.length : '卡片检查与偏好' }}</strong>
-      <span v-if="work">{{ labels[work.status] }} · {{ staged.length }} 份草稿</span>
+      <span v-if="work" class="ui-meta">{{ labels[work.status] }}</span>
+      <span v-if="staged.length" class="draft-count">{{ staged.length }} 份待确认</span>
       <span v-if="review?.issues.length" class="ui-meta">{{ review.issues.length }} 项待核对</span>
     </summary>
     <section v-if="work">
       <strong>{{ work.title }}</strong>
-      <p v-if="work.error" role="status">{{ work.error }}</p>
+      <p v-if="work.error" class="error" role="status">{{ work.error }}</p>
       <div class="actions">
         <button v-if="work.status === 'running'" type="button" class="btn-inline" @click="run('pause')">本步后暂停</button>
         <button v-else-if="pending && !view.busy" type="button" class="btn-inline" @click="run('resume')">继续未完成项</button>
         <button type="button" class="btn-inline" @click="api.jumpToMessage(work.owner)">查看要求</button>
       </div>
-      <div class="actions" v-for="(s, i) in work.steps" :key="i">
-        <span>{{ i + 1 }}. {{ s.label }} · {{ labels[s.state] || s.state }}</span>
+      <div class="actions step" v-for="(s, i) in work.steps" :key="i">
+        <span>{{ i + 1 }}. {{ s.label }}</span>
+        <small :class="{error:s.state==='failed'}">{{ labels[s.state] || s.state }}</small>
         <template v-if="!view.busy && unfinished(s)">
           <button v-if="i" class="btn-inline" type="button" @click="run('first', { index: i })">先做</button>
           <button class="btn-inline" type="button" @click="run('skip', { index: i })">跳过</button>
@@ -69,10 +71,10 @@ watch(text, () => { find.value = ''; replacement.value = ''; });
         </div>
         <div v-if="staged.length && !view.busy" class="actions">
           <button class="btn-inline" type="button" @click="selected = selected.length === staged.length ? [] : staged">{{ selected.length === staged.length ? '取消全选' : '全选草稿' }}</button>
-          <button v-if="selected.length" class="btn-inline" type="button" @click="run('apply', { ids: selected })">应用所选 {{ selected.length }} 份</button>
+          <button v-if="selected.length" class="btn-inline btn-primary" type="button" @click="run('apply', { ids: selected })">应用所选 {{ selected.length }} 份</button>
         </div>
         <section v-if="source && current && !view.busy">
-          <select v-if="source.changes.length > 1" v-model="index" aria-label="修改项">
+          <select class="cs-native-skip" v-if="source.changes.length > 1" v-model="index" aria-label="修改项">
             <option v-for="(item,i) in source.changes" :key="i" :value="i">{{ item.target }}</option>
           </select>
           <strong>所选版本 · {{ source.changes[index]?.target }}</strong>
@@ -122,13 +124,25 @@ watch(text, () => { find.value = ''; replacement.value = ''; });
 </template>
 
 <style scoped>
-.work { flex: none; max-height: min(42vh, 360px); overflow: auto; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border-subtle); font-size: var(--text-sm, 0.875rem); }
-summary { cursor: pointer; }
-summary span { margin-left: var(--space-2); }
-section, details details { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
-.actions { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; margin-block: var(--space-1); }
-.actions > :first-child { margin-right: auto; }
-pre, p { margin: var(--space-1) 0; white-space: pre-wrap; font: inherit; }
-pre { max-height: 9em; overflow: auto; background: var(--color-surface-inset); padding: var(--space-2); }
-textarea, select { display: block; width: 100%; margin-block: var(--space-1); }
+.work {
+  flex:none; max-height:min(42vh,360px); overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+  padding:0 var(--space-3); border-bottom:1px solid var(--color-border-subtle);
+  font-size:.82rem; line-height:1.55; color:var(--color-text-secondary);
+}
+.work[open] { padding-bottom:var(--space-3); background:var(--color-surface); }
+summary { cursor:pointer; }
+.task-head { padding:var(--space-2) 0; color:var(--color-text); }
+.task-head::marker { color:var(--color-text-muted); font-size:.72rem; }
+.task-head span { display:inline-block; margin-left:var(--space-2); }
+.draft-count { font-weight:600; color:var(--color-accent-hover); }
+section, details details { margin-top:var(--space-2); padding-top:var(--space-2); border-top:1px solid var(--color-border-subtle); }
+.work > section:first-of-type { margin-top:0; }
+.actions { display:flex; flex-wrap:wrap; gap:var(--space-1); align-items:center; margin-block:var(--space-2); }
+.actions > :first-child { margin-right:auto; }
+.actions > :is(span,label) { flex:1 1 8rem; min-width:0; }
+.step small { color:var(--color-text-muted); font-size:.72rem; }
+.work .error { color:var(--color-danger); }
+pre,p { margin:var(--space-2) 0; white-space:pre-wrap; font:inherit; }
+pre { max-height:12em; overflow:auto; background:var(--color-surface-inset); padding:var(--space-2); border-radius:var(--radius-sm); }
+textarea, select { display:block; width:100%; margin-block:var(--space-2); }
 </style>

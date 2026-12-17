@@ -1,6 +1,7 @@
 /**
  * 助手工具执行器 helpers（拆自 executor）
  */
+import { needsKeys } from '../worldbook/entryChecks.mjs';
 import { VALID_VIEWS } from './tools.mjs';
 import { resolveWorldbookIndex } from './executorResolve.mjs';
 import { entryExportComment } from '../worldbook/worldbookEntryBridge.mjs';
@@ -72,7 +73,7 @@ export function createExecutorHelpers(bridge, snaps) {
       });
     }
     var wb = bridge.getWorldbook() || [];
-    var noKeys = wb.filter(function(e) { return !e.keys || !e.keys.length; }).length;
+    var noKeys = wb.filter(function(e) { return needsKeys(e); }).length;
     if (noKeys > 0) {
       issues.push({ type: 'missing_keys', message: noKeys + ' 条世界书缺少 keys，试聊难触发。' });
       fixes.push({ tool: 'batch_fill_worldbook_keys', args: { onlyMissing: true } });

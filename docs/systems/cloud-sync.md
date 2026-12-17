@@ -1,5 +1,12 @@
 # 云端数据与账户（产品化 REST）
 
+### 制卡工作资料的存储范围
+
+- 已保存的作品设计 `workDesign` 和导入保留字段 `retainedST` 属于草稿，参与 `contentRev`，手动同步卡包时随草稿上传。空字段省略。
+- 设计关联、落实时的正文基线、备选开场标识、已写入的变量和条件随草稿保存。落实及手动变量写入前的快照只在本机保存。未写入的变量表单和临时手动推演不随卡同步。
+- IndexedDB 的 `workLab:card:{draftId}` 存放本机分支快照、最近 20 批试玩报告以及当前稿验证记录。通过卡管理删除本地卡片时一并清理。自由试聊的分开场会话见[试聊运行时](../architecture/chat-runtime.md)。
+- `localStorage` 的 `stcb:authorExamples:v1` 在同一浏览器来源的卡片间共用，删卡不删样稿。样稿与本机试玩资料均不随卡包同步，清除站点存储会丢失。作者主动交给助手的内容会进入当次对话。
+
 > SoT（云端存取 / docIds / 离线 / 分享 / API 配置上云）：本文 + `src/lib/sync/*` + `server/src/data/*`。  
 > 认证细节 → [`auth.md`](./auth.md)；管理端 → [`admin.md`](./admin.md)；部署 → [`../ops/production.md`](../ops/production.md)。
 

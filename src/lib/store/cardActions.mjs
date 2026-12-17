@@ -2,6 +2,7 @@
  * 制卡域写入口（具名 action）。
  * 面板 / 桥接只通过这里写，保证单一数据源；内部走 cardStore.setKey 触发订阅。
  */
+import { openingIdsAfter } from '../card-builder/workDesign.mjs';
 import { cardState, setCardKey, setCardKeys, replaceCardKeys, markCardDirty } from './cardStore.mjs';
 
 export { cardState, setCardKey, setCardKeys, replaceCardKeys, markCardDirty };
@@ -39,6 +40,7 @@ export function setGreetingFields(patch) {
       out[key] = String(next[key] == null ? '' : next[key]);
     }
   });
+  if (out.altGreetings || out.greetingInitAlts) out.altGreetingIds = openingIdsAfter(cardState(), out, next.altOrder);
   setCardKeys(out);
 }
 

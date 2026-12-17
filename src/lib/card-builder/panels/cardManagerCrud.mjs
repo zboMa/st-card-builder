@@ -125,6 +125,21 @@ export function attachCardManagerCrud(ctx, s, panel) {
       console.warn('[versions] hydrate', eHydrate);
     }
 
+    if (id !== ctx.state.draftId) return;
+    await renderDraft(id,d,dr);
+  }
+
+  panel.syncBeforeMerge = function () {
+    s.syncDomFieldsToState();
+  };
+
+  panel.refreshDesignFields = function () {
+    clearTimeout(s.autoSaveTimer);
+    const id = ctx.state.draftId;
+    return renderDraft(id,ctx.state,s.getAllDrafts());
+  };
+
+  async function renderDraft(id,d,dr) {
     // Update DOM fields from state
     var setVal = function (elId, val) { var el = ctx.$(elId); if (el) el.value = val; };
     setVal('charName', ctx.state.charName);
@@ -325,7 +340,7 @@ export function attachCardManagerCrud(ctx, s, panel) {
       window.__novelIdb__.removeNovelBucketIdb(id, localStorage).catch(function () { console.warn('Removing novel bucket from IDB failed'); });
     }
     import('../../idbStore.mjs').then(function(idb) {
-      return idb.idbDeleteJson('novelRagV1:card:' + id);
+      return Promise.all([idb.idbDeleteJson('workLab:card:' + id),idb.idbDeleteJson('novelRagV1:card:' + id)]);
     }).catch(function() {});
     // Assistant archive and legacy snapshots were removed before the draft deletion commit.
     if (deleteStories) {

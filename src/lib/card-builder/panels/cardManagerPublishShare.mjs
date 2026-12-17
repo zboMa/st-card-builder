@@ -2,6 +2,7 @@
  * 卡片管理：PublishShare（拆自 cardManager）
  */
 
+import { needsKeys } from '../../worldbook/entryChecks.mjs';
 import { buildDraftSnapshot, buildCardJSONFromDraft, draftDisplayName } from '../state.mjs';
 import { createTextChunk, deepCopy, embedTextChunkIntoPng } from '../../utils.mjs';
 import { dataUrlToPngDataUrl } from '../../avatarIdb.mjs';
@@ -84,7 +85,7 @@ export function attachCardManagerPublishShare(ctx, s, panel) {
       hasAvatar: !!(d.activeAvatarId || d.avatarInIdb || d.avatarBase64),
       worldbookCount: (d.worldbookEntries || []).length,
       worldbookNoKeys: (d.worldbookEntries || []).filter(function(e) {
-        return e && (!e.keys || !e.keys.length);
+        return needsKeys(e);
       }).length,
       nsfwEnabled: d.nsfwEnabled,
       nsfwFlavor: d.nsfwFlavor,

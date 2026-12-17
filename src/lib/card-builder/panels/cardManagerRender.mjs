@@ -2,6 +2,7 @@
  * 角色卡管理：视图模型 + 面板方法（Vue 渲染，不再直接操作列表 DOM）
  */
 
+import { needsKeys } from '../../worldbook/entryChecks.mjs';
 import { buildDraftSnapshot } from '../state.mjs';
 import { buildExportChecklist } from '../exportChecklist.mjs';
 import { engineTryAllowed, engineRefresh } from '../../actionEngine/helpers.mjs';
@@ -36,7 +37,7 @@ export function attachCardManagerRender(ctx, s, panel) {
         hasAvatar: !!(String(ctx.state.activeAvatarId || '').trim() || ctx.state.avatarBase64 || ctx.state.avatarInIdb),
         worldbookCount: (ctx.state.worldbookEntries || []).length,
         worldbookNoKeys: (ctx.state.worldbookEntries || []).filter(function (e) {
-          return e && e.enabled !== false && (!e.keys || !e.keys.length);
+          return needsKeys(e);
         }).length,
         altGreetingCount: Array.isArray(window.__altGreetings__) ? window.__altGreetings__.length : 0,
       });

@@ -1,6 +1,8 @@
 /**
  * 制卡主侧唯一启动入口：状态、面板绑定、AI 配置、全局桥接
  */
+import { needsKeys } from '../worldbook/entryChecks.mjs';
+import { attachWorkDesign } from './workBridge.mjs';
 import { createDefaultCardState } from './state.mjs';
 import { createCardStateMachine } from './stateMachine.mjs';
 import { hydrateDraftsStore } from '../draftsStore.mjs';
@@ -47,6 +49,7 @@ export function bootCardBuilder() {
   registerMvu(ctx);
   registerAiEngine(ctx);
   registerExport(ctx);
+  attachWorkDesign(ctx);
 
   function safeBind(name, fn) {
     if (!fn) return;
@@ -98,7 +101,7 @@ export function bootCardBuilder() {
   window.__assistantCardApi__.exportCheck = function() {
     var wb = Array.isArray(ctx.state.worldbookEntries) ? ctx.state.worldbookEntries : [];
     var noKeys = wb.filter(function(e) {
-      return e && e.enabled !== false && (!e.keys || !e.keys.length);
+      return needsKeys(e);
     }).length;
     var extraIssues = typeof window.__getCorruptionExportIssues__ === 'function'
       ? window.__getCorruptionExportIssues__()

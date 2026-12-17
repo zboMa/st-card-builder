@@ -1,6 +1,7 @@
 /**
  * 世界书审计面板 boot（从 WorldbookAuditor.astro 外提）
  */
+import { needsKeys } from '../worldbook/entryChecks.mjs';
 import { entryExportComment } from '../worldbook/worldbookEntryBridge.mjs';
 import { auditWorldbookAdmission } from './worldbookAdmissionAudit.mjs';
 import { appFeedback } from '../ui/appMessage.mjs';
@@ -51,7 +52,7 @@ export function initWorldbookAuditor() {
     var constantCount = entries.filter(function(e) { return e.strategy === 'constant'; }).length;
     var selectiveCount = entries.filter(function(e) { return e.strategy === 'selective'; }).length;
     var skeletonCount = entries.filter(function(e) { return (e.content || '').length < 60; }).length;
-    var noKeysCount = entries.filter(function(e) { return e.strategy === 'selective' && (!e.keys || e.keys.length === 0); }).length;
+    var noKeysCount = entries.filter(function(e) { return needsKeys(e); }).length;
     var emptyContentCount = entries.filter(function(e) { return !e.content || e.content.trim().length < 5; }).length;
     var totalContentLen = entries.reduce(function(s, e) { return s + (e.content || '').length; }, 0);
 

@@ -504,12 +504,10 @@ export function attachBootAiConfig(ctx) {
     return {
       name: s.charName || domVal('charName') || '角色',
       description: s.charDesc || domVal('charDesc') || '',
-      personality: s.personality != null ? String(s.personality) : '',
-      scenario: s.scenario != null ? String(s.scenario) : '',
-      mesExample: s.mesExample != null ? String(s.mesExample)
-        : (s.mes_example != null ? String(s.mes_example) : ''),
-      systemPrompt: s.systemPrompt != null ? String(s.systemPrompt)
-        : (s.system_prompt != null ? String(s.system_prompt) : ''),
+      personality: String(s.retainedST?.personality ?? s.personality ?? ''),
+      scenario: String(s.retainedST?.scenario ?? s.scenario ?? ''),
+      mesExample: String(s.retainedST?.mes_example ?? s.mesExample ?? s.mes_example ?? ''),
+      systemPrompt: String(s.retainedST?.system_prompt ?? s.systemPrompt ?? s.system_prompt ?? ''),
       creatorNotes: s.creatorNotes || domVal('creatorNotes') || '',
       firstMes: composeGreetingText(
         s.firstMes || domVal('firstMes') || '你好。',

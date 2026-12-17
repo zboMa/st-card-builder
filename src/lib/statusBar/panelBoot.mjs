@@ -956,6 +956,16 @@ export function initStatusBarPanel(ctx) {
     generateVariables: generateVariables,
     generateLayout: generateLayout,
     editVariables: editVariables,
+    applyManual(variables,layout) {
+      state=readDesign();
+      if (layout) Object.assign(state,layout);
+      if (!layout && variables.some(v=>v.hidden && state.customBodyHtml?.includes(v.path))) throw Error('现有排版引用隐藏变量，请选择基础排版或先调整原排版。');
+      const result=commitVariableDesign({variables,summary:'作者手填的变量与更新规则',source:'manual'});
+      clearSamples();
+      paintFromState();
+      publish();
+      return result;
+    },
     refresh: applyDesignToPanel,
     selectPreset: selectPreset,
     toggleNsfw: toggleNsfw,

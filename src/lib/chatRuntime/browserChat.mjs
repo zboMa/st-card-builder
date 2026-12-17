@@ -2,6 +2,7 @@
  * 试聊面板 ↔ chatRuntime 桥接（浏览器侧）
  */
 
+import { resolveRules } from './workConditions.mjs';
 import { ST_PARITY_VERSION } from './stCompat.mjs';
 import { buildChatCompletionMessages } from './prompt/build.mjs';
 import { applyRegexPipeline, PLACEMENT_AI } from './regex/pipeline.mjs';
@@ -49,7 +50,8 @@ export function buildTrialChatMessages(opts) {
     presetMessages = [];
   }
   if (!Array.isArray(worldbookEntries)) worldbookEntries = [];
-  worldbookEntries = worldbookEntries.map(function(e) { return toRuntimeEntry(e); });
+  const resolved=resolveRules(worldbookEntries,char.firstMes||'',o.history,o.overrides);
+  worldbookEntries = resolved.rows.map(function(e) { return {...toRuntimeEntry(e),id:e.id}; });
   if (!Array.isArray(regexScripts)) regexScripts = [];
   if (!Array.isArray(presetMessages)) presetMessages = [];
 
@@ -67,7 +69,7 @@ export function buildTrialChatMessages(opts) {
 
   return {
     messages: built.messages,
-    debug: built.debug,
+    debug: {...built.debug,conditionNotes:resolved.notes,values:resolved.values},
     parityVersion: ST_PARITY_VERSION,
   };
 }

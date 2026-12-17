@@ -2,6 +2,7 @@
  * 导出/导入面板 — 提取自 index.astro lines 736–802, 982–998, 3344–3486
  * 注册为 ctx.panels.export；处理 JSON/PNG 导出和 JSON 卡片导入
  */
+import { retainedData } from '../cardInterchange.mjs';
 import {
   buildCardJSONFromDraft,
   generateCardJSON,
@@ -177,6 +178,7 @@ export function registerExport(ctx) {
       }
     }
 
+    ctx.state.retainedST = retainedData(json.data);
     ctx.state.cardBuilderExtensions = Object.assign({}, (json.data && json.data.extensions) || {});
 
     var charName = ctx.$('charName');
@@ -253,6 +255,7 @@ export function registerExport(ctx) {
     ctx.state.firstMes = importedGreetings.firstMes;
     ctx.state.greetingInitMain = importedGreetings.greetingInitMain;
     ctx.state.greetingInitAlts = importedGreetings.greetingInitAlts;
+    ctx.state.altGreetingIds = [];
     ctx.state.altGreetings = importedGreetings.altGreetings;
     if (importedGreetings.baselineInstalled) {
       ctx.state.worldbookEntries = importedGreetings.entries;

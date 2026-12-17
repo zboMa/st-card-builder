@@ -13,6 +13,10 @@ export function chatSessionKey(draftId) {
   return CHAT_SESSION_PREFIX + id;
 }
 
+export function openingSessionId(cardId, key) {
+  return !cardId || !key || key === 'main' ? cardId : 'opening:' + encodeURIComponent(cardId) + ':' + key;
+}
+
 export function genChatMessageId() {
   return 'msg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
 }
@@ -82,6 +86,11 @@ export function deleteChatSession(draftId) {
   if (!key || typeof localStorage === 'undefined') return false;
   try {
     localStorage.removeItem(key);
+    const prefix = CHAT_SESSION_PREFIX + 'opening:' + encodeURIComponent(draftId) + ':';
+    for (let i=localStorage.length-1; i>=0; i--) {
+      const child = localStorage.key(i);
+      if (child?.startsWith(prefix)) localStorage.removeItem(child);
+    }
     return true;
   } catch (e) {
     return false;

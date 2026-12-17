@@ -2,6 +2,8 @@
  * 右栏助手面板 boot（从 AssistantPanel.astro 外提）
  */
 
+import { needsKeys } from '../worldbook/entryChecks.mjs';
+import { designContext, designView } from '../card-builder/workDesign.mjs';
 import { excludeWorkSources, startWork, addWorkSteps, recordOutcome, taskBrief, workView, unfinished } from './taskPlan.mjs';
 import { reviseChain, inDraftOrder, workDrafts, projectWork, draftContext, checkLocks, reviseText, itemText, bundleChanges } from './taskDrafts.mjs';
 import { cardOverview, reviewCard, feedbackEvidence, checkedFeedbackIssues } from './cardReview.mjs';
@@ -323,6 +325,11 @@ export function initAssistantPanelMain() {
     function assessWork() {
       const projected = projectWork(cardState(), workDrafts(getMessages(), activePlan));
       const report = reviewCard(projected, bridge.getAdultConfig(), statusSnapshot(), taskBrief(activePlan));
+      if (projected.workDesign) {
+        const design = designView(projected, projected.workDesign, statusSnapshot().variables);
+        report.issues.push(...design.issues.map(i => ({ text: i.text })));
+        report.tests.unshift(...design.records.filter(r => r.prompt).map(r => r.prompt + (r.expected ? ' · 预期 ' + r.expected : '')));
+      }
       patchAssistantView({ review: report });
       return report;
     }
@@ -832,7 +839,7 @@ export function initAssistantPanelMain() {
       var entries = getWorldbook();
       var issues = [];
       var skeleton = entries.filter(function(e) { return String(e.content || '').length < 60; }).length;
-      var noKeys = entries.filter(function(e) { return e.strategy !== 'constant' && (!e.keys || !e.keys.length); }).length;
+      var noKeys = entries.filter(function(e) { return needsKeys(e); }).length;
       if (!entries.length) issues.push({ level: 'critical', title: '世界书为空' });
       if (skeleton) issues.push({ level: 'warning', title: skeleton + ' 条骨架未展开' });
       if (noKeys) issues.push({ level: 'critical', title: noKeys + ' 条缺少触发词' });
@@ -1642,6 +1649,7 @@ export function initAssistantPanelMain() {
       const plan = runtimeTurn?.plan;
       const assistantContext = [generationTurnContext(runtimeTurn?.text || '', sent?.filter(s => s.id !== 'taskWork'), targets?.targetRef, 2000),
         generationRequirements(taskBrief(plan), draftContext(taskRows())),
+        designContext(projectedCard || cardState(), runtimeTurn?.text || ''),
         authorPreferences() ? '作者通用偏好：' + authorPreferences() : '',
       ].filter(Boolean).join('\n\n');
       const generate = name === 'expand_character_field' ? bridge.expandCharacterField
@@ -1838,11 +1846,12 @@ export function initAssistantPanelMain() {
         charName: val('charName'),
         charDesc: val('charDesc'),
         worldbookEntries: getWorldbook(),
-      }, {});
+      }, window.__workDesign__?.progress?.() || {});
       var locationBlock = buildLocationBlock({
         viewId: viewId,
         draftId: currentCardId(),
         charName: val('charName'),
+        sessionId: window.__getChatPlaygroundState__?.({maxMessages:1})?.sessionId,
         cardProgress: cardProgress,
       });
       var base = promptText('assistantSystem', {
@@ -2105,7 +2114,7 @@ export function initAssistantPanelMain() {
           setPendingHint(step ? '正在处理工具结果…' : '正在回复…');
           const result = await cardAssistantRequest({
             config: turn.config, plan: turn.plan, viewId: location.hash, signal: turn.signal, currentUserId: turn.id, contextRevision: history.contextRevision,
-            workContext: [taskBrief(turn.plan), draftContext(taskRows())].filter(Boolean).join('\n'),
+            workContext: [taskBrief(turn.plan), designContext(cardState(), turn.text), draftContext(taskRows())].filter(Boolean).join('\n'),
             records: history.messages, sections: turn.sections, finalOnly: turn.finalOnly || step === MAX_REACT_STEPS - 1,
             system: buildSystemPrompt([extra, step ? promptText('assistantReactHint') : ''].filter(Boolean).join('\n\n')),
             compact: (prepared) => writeCheckpointIfNeeded(turn, prepared, history),

@@ -320,7 +320,7 @@ function meterWidth(value) {
   return n;
 }
 
-function plainStatusCss() {
+export function plainStatusCss() {
   return 'body{margin:0;padding:16px;background:#0b1020;color:#e8e6f2;font:14px/1.45 sans-serif}'
     + '.zb-plain{display:flex;flex-direction:column;gap:4px}'
     + '.zb-row{display:flex;flex-direction:column;gap:4px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}'

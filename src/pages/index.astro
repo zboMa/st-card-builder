@@ -4,6 +4,7 @@ import AIPanel from '../components/AIPanel.astro';
 import CardManagerPanel from '../components/CardManagerPanel.astro';
 import CharacterPanel from '../components/CharacterPanel.astro';
 import AdultConfigPanel from '../components/AdultConfigPanel.astro';
+import WorkDesign from '../components/design/WorkDesign.vue';
 import GreetingPanel from '../components/GreetingPanel.astro';
 import WorldbookPanel from '../components/WorldbookPanel.astro';
 import VariableCardPanel from '../components/VariableCardPanel.astro';
@@ -57,6 +58,7 @@ import AccountSyncPanel from '../components/AccountSyncPanel.astro';
     <div class="app-container">
       <!-- 视图顺序与侧栏一致；显隐由 data-view 控制 -->
       <div class="app-view" data-view="card-manager"><CardManagerPanel /></div>
+      <div class="app-view" data-view="work-design"><WorkDesign client:only="vue" /></div>
       <div class="app-view" data-view="adult-config"><AdultConfigPanel /></div>
       <div class="app-view" data-view="character"><CharacterPanel /></div>
       <div class="app-view" data-view="greetings"><GreetingPanel /></div>

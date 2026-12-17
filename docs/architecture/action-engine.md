@@ -1,5 +1,9 @@
 # 操作引擎（Action Engine）
 
+### 作品设计
+
+`attachWorkDesign` 注册五个卡级操作。落实正文用 `card.design.apply`，手动变量写入用 `card.design.variables`。这两项在保存本机快照后重新核对当前卡和来源，写入失败时恢复面板数据。保存设计、记录检查结果、样稿和快照管理使用 `card.design.save`，同卡忙时拒绝。选择性合并使用 `card.design.restore`。自动试玩使用 `card.design.test` 并将 `design_trial` 映射至任务中心。通过 `withActionScope` 统一持有和释放作用域，任务期间禁止切卡和删卡，取消只走任务中心。
+
 > SoT：全站写操作注册、策略互斥、统一 apply / 硬拒。实现：`src/lib/actionEngine/**`。
 
 ## 职责边界

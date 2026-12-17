@@ -31,6 +31,7 @@ function yamlScalar(value) {
   if (typeof value === 'object') return '{}';
   var s = String(value);
   if (!s) return '""';
+  if (/^(?:null|true|false|~|[+.-]?\d[\d.e+-]*)$/i.test(s) || /[\r\n\t]/.test(s) || /^['"]/.test(s)) return JSON.stringify(s);
   if (/[:#{}\[\],&*?|\-<>=!%@`]|^\s|\s$/.test(s)) return JSON.stringify(s);
   return s;
 }
@@ -173,6 +174,11 @@ export function splitGreetingText(text) {
   pieces.push(raw.slice(last));
   var prose = pieces.join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   return { prose: prose, hadBlock: true, failed: false, leaves: leaves };
+}
+
+// The browser trial does not run the external MVU initialization script.
+export function composeTrialGreeting(prose, overrides, baseline) {
+  return composeGreetingText(prose, applyOverrides(baseline || {}, overrides || {}), {});
 }
 
 export function composeGreetingText(prose, overrides, baseline) {

@@ -4,7 +4,7 @@ export const storyFields = {role:'剧情用途',knowledge:'知情范围',evidenc
 export const voiceFields = {address:'惯用称谓',avoid:'避用表达',register:'公开与私下语域'};
 export const sceneFields = {support:'可用承托',mobility:'活动限制',exit:'转换与退出'};
 export const flavorFields = {weight:'出现频率与主辅'};
-const fields = {...scopeFields,...storyFields,...voiceFields,...sceneFields,...flavorFields};
+const fields = {...scopeFields,excludePeople:'排除人物',...storyFields,...voiceFields,...sceneFields,...flavorFields};
 const start = '【适用约定 v1】';
 const end = '【作者备注】';
 export function readSelectionNote(note = '') {
@@ -29,6 +29,15 @@ export function writeSelectionNote(scope,note) {
   return lines.length ? [start,...lines,end,note || ''].join('\n').trimEnd() : note || '';
 }
 export function missingConditions(scope,scene) {
-  return Object.entries(scopeFields).filter(([key]) => scope[key] && scope[key] !== String(scene[key] || '').trim()).map(([key,label]) => label + '：' + scope[key]);
+  const split=s=>String(s||'').split(/[、,，]/).map(t=>t.trim()).filter(Boolean);
+  const present=new Set(split(scene.person));
+  const excluded=split(scope.excludePeople).filter(name=>present.has(name));
+  const reasons=Object.entries(scopeFields).filter(([key]) => {
+    if (!scope[key]) return false;
+    const actual=String(scene[key] || '').trim();
+    if (key!=='person') return scope[key]!==actual;
+    return !split(scope[key]).every(name=>present.has(name));
+  }).map(([key,label])=>label+'：'+scope[key]);
+  return excluded.length?[...reasons,'排除人物：'+excluded.join('、')]:reasons;
 }
 export const scopeInstruction = '仅在全部适用条件成立时引用对应条目。人物离场或条件变化时结束适用。知情范围以已获得的证据为准，背景冲突可保持潜伏。偏好相同时只体现一次；人物当下的拒绝、暂停与撤回立即生效。';

@@ -24,6 +24,7 @@ const isWorking = computed(function () { return isApplying.value || props.previe
       <span v-else-if="isApplied" class="ui-meta">已应用</span>
       <span v-else-if="isUndone" class="ui-meta">已撤销本次</span>
       <span v-else-if="isDiscarded" class="ui-meta">{{ preview.status === 'superseded' ? '历史版本' : '已放弃' }}</span>
+      <span v-else class="ui-meta">待确认</span>
     </header>
     <section v-for="(change, index) in changes" :key="change.label || index" class="assistant-preview__change">
       <strong v-if="change.label" class="assistant-preview__target">{{ change.label }}</strong>
@@ -47,7 +48,7 @@ const isWorking = computed(function () { return isApplying.value || props.previe
       <button type="button" class="btn-inline" @click="assistantApi.locateTarget(target)">定位到卡面</button>
     </div>
     <div v-else-if="!isUndone && !isDiscarded" class="assistant-preview__actions">
-      <button type="button" class="btn-inline" :disabled="isWorking" @click="assistantApi.applyChange(messageId)">{{ isWorking ? '正在应用…' : '应用' }}</button>
+      <button type="button" class="btn-inline btn-primary" :disabled="isWorking" @click="assistantApi.applyChange(messageId)">{{ isWorking ? '正在应用…' : '应用' }}</button>
       <button type="button" class="btn-inline" :disabled="isWorking" @click="assistantApi.refineChange(messageId)">继续调整</button>
       <button type="button" class="btn-inline" @click="assistantApi.locateTarget(target)">定位到卡面</button>
       <button type="button" class="btn-inline" @click="assistantApi.discardChange(messageId)">放弃</button>

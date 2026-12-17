@@ -459,7 +459,7 @@ Give extra narrative weight to {focusName} in this turn, without excluding other
 | 类型 | 含义 | 示例 | 阈值策略 |
 |------|------|------|----------|
 | **touched** | 用户是否碰过模块 | `novelTouched`、`storyTouched` | **无** — 布尔即可 |
-| **event** | 是否发生过关键事件 | `playtested`、`exportChecked`、`lastPromoteAt` | **无** — 有记录即 true |
+| **event** | 是否发生过关键事件 | `playtested`、`exportChecked`、`lastPromoteAt` | 作品试玩与导出检查按当前草稿指纹核对，历史报告仍可查看 |
 | **filled** | 字段是否有实质内容 | `hasSceneContract`、`hasCharIdentifier` | **最低栏** — 非空 + 反占位（如 charDesc trim ≥ 40 字且非默认模板）；**不**评质量 |
 | **metric** | 计数仅供展示/助手描述 | `worldbookPersonCount`、`entitySelectedCount` | **不设达标线** — 1 人与 20 人皆可发布；助手说「当前 3 名人物条目」，不说「还差 7 人」 |
 | **dirty** | 与云/投影是否一致 | `novelUnsyncedCount`、`cloudDirty` | **无** — 计数或布尔 |
@@ -633,7 +633,7 @@ Give extra narrative weight to {focusName} in this turn, without excluding other
 
 #### 6.3.1 试聊 Episode（Artifact）
 
-- **Transcript SoT**：`st_v3_chat_playground_session:{draftId}`（`localStorage`，§6.3.6）；每条消息 stable **`id`**。  
+- **Transcript SoT**：主开场 `st_v3_chat_playground_session:{draftId}`，备选开场按卡 ID 与开场键独立保存，详见[试聊运行时](./chat-runtime.md)（`localStorage`，§6.3.6）；每条消息使用稳定的 **`id`**。
 - **Episode**（IDB `chatEpisodeV1:card:{draftId}`）：**不重复存正文**；只存 `messageIds[]`、`transcriptDigest`、`createdAt`、`labels?` 等元数据，**引用** session 内消息。  
 - 创建 Episode = **选段**（§6.3.6 弹窗）→ 写入 Episode 记录；可多次 Promote，**目标仅 Story**。
 
@@ -666,7 +666,7 @@ Give extra narrative weight to {focusName} in this turn, without excluding other
 
 1. 试聊 UI：**选段弹窗**（§6.3.6）→ 标记 **Episode**（D12）。  
 2. 助手：**「归档到 Story」** → `promote_chat_episode`（confirm：novel、章草稿、plotLedger/MVU 快照）。  
-3. Promotion L0：`kind: story_from_chat`；刷新 `signals.playtested`（发生过试聊即可，非必须归档）。
+3. Promotion L0：`kind: story_from_chat`；归档与作品试玩完成记录独立，当前稿的试玩信号由完成的自动试玩批次提供。
 
 #### 6.3.6 试聊回流（改卡 · 与归档分离 · 已决 2026-08）
 
@@ -695,7 +695,7 @@ Give extra narrative weight to {focusName} in this turn, without excluding other
 
 **试聊记录持久化（已决）**
 
-- 键：`st_v3_chat_playground_session:{draftId}`（`localStorage`）。  
+- 主开场沿用 `st_v3_chat_playground_session:{draftId}`（`localStorage`），备选开场按内容和初值单独保存。
 - 字段：`messages[]`（**id** / role / content / 可选 timestamp）、`updatedAt`；trim 上限与助手同级（如 80 条）。  
 - **刷新/重进不丢**；切卡重载；删卡级联清理。  
 - **不上云** bundle。

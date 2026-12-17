@@ -2,6 +2,10 @@
  * 角色卡版本列表：工作稿 + cardVersionsV1 分库
  * 切版 / 增版 / 发布 → commit；autosave 不写 versions
  */
+import { fromStImportEntry } from '../worldbook/worldbookEntryBridge.mjs';
+import { getRegistryEntryById } from '../worldbook/worldbookRegistry.mjs';
+import { crc32 } from '../utils.mjs';
+import { retainedData } from './cardInterchange.mjs';
 import { buildCardJSONFromDraft } from './state.mjs';
 import { applyGreetingTexts } from '../mvu/greetingInit.mjs';
 import {
@@ -184,6 +188,7 @@ export function applyCardVersionEntry(draft, entry) {
   if (!draft || !entry) return draft;
   var data = entry.cardJson && entry.cardJson.data ? entry.cardJson.data : null;
   if (data) {
+    draft.retainedST = retainedData(data);
     if (data.name != null) draft.charName = data.name;
     if (data.description != null) draft.charDesc = data.description;
     if (data.first_mes != null) draft.firstMes = data.first_mes;
@@ -204,6 +209,7 @@ export function applyCardVersionEntry(draft, entry) {
       resetMissing: true,
     });
     draft.firstMes = greetings.firstMes;
+    draft.altGreetingIds = [];
     draft.altGreetings = greetings.altGreetings;
     draft.greetingInitMain = greetings.greetingInitMain;
     draft.greetingInitAlts = greetings.greetingInitAlts;
@@ -230,18 +236,19 @@ function rebuildWbFromCardJson(cardJson) {
   var fe = cardJson.data && cardJson.data.character_book && cardJson.data.character_book.entries;
   if (!Array.isArray(fe)) return [];
   return fe.map(function(e, i) {
-    return {
-      comment: e.comment,
-      content: e.content,
-      keys: e.keys || [],
-      strategy: e.constant ? 'constant' : (e.selective ? 'selective' : 'selective'),
-      enabled: e.enabled !== false,
-      order: e.insertion_order || 100,
-      position: e.extensions && e.extensions.position != null ? e.extensions.position : 0,
-      depth: e.extensions && e.extensions.depth != null ? e.extensions.depth : 4,
-      role: e.extensions && e.extensions.role != null ? e.extensions.role : 0,
-      prob: e.extensions && e.extensions.probability != null ? e.extensions.probability : 100,
-    };
+    const ext = e.extensions || {};
+    const row = fromStImportEntry({
+      ...e, strategy:e.constant ? 'constant' : ext.vectorized ? 'vectorized' : 'selective',
+      order:e.insertion_order ?? 100, depth:ext.depth ?? 4, role:ext.role ?? 0, prob:ext.probability ?? 100,
+    });
+    // ST versions use positional IDs. Keep fixed registry slots and give other
+    // rows repeatable draft IDs so preview and restore see the same source.
+    if (!getRegistryEntryById(row.id)) {
+      const key = 'version-' + i + '-' + crc32(new TextEncoder().encode(String(e.comment || ''))).toString(36);
+      if (row.ownerSlot === row.id) row.ownerSlot = key;
+      row.id = key;
+    }
+    return row;
   });
 }
 

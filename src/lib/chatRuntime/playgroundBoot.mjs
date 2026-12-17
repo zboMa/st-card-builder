@@ -7,6 +7,10 @@ import {
   applyDisplayRegex,
   ST_PARITY_VERSION,
 } from './browserChat.mjs';
+import { cardOpenings } from '../card-builder/workDesign.mjs';
+import { cardState } from '../store/cardStore.mjs';
+import { baselineLeavesFromEntries, composeTrialGreeting } from '../mvu/greetingInit.mjs';
+import { openingSessionId } from './chatSession.mjs';
 import { engineTryAllowed } from '../actionEngine/helpers.mjs';
 import {
   countTokens,
@@ -97,6 +101,61 @@ export function initChatPlayground() {
   var chatStarted = false;
   var chatBusy = false;
   var chatSession = emptyChatSession();
+  const openingSelect = document.getElementById('chatOpening');
+  let openingId = 'main';
+  function openingOptions() {
+    return cardOpenings(cardState()).map(o => ({ ...o, key: o.ambiguous ? o.sessionKey + '-' + o.index : o.sessionKey }));
+  }
+  function refreshOpenings() {
+    if (!openingSelect) return;
+    const options = openingOptions();
+    openingSelect.hidden = options.length < 2;
+    const signature = JSON.stringify(options.map(o=>[o.key,o.label,o.text.slice(0,16)]));
+    if (openingSelect.dataset.options === signature && openingSelect.value === openingId && options.some(o=>o.key===openingId)) return;
+    openingSelect.dataset.options = signature;
+    openingSelect.replaceChildren(...options.map(o => new Option(o.label + ' · ' + o.text.slice(0,16),o.key)));
+    if (!options.some(o => o.key === openingId)) {
+      if (chatStarted) {
+        openingSelect.add(new Option('原开场已修改',openingId));
+        openingSelect.hidden = false;
+      } else openingId = 'main';
+    }
+    openingSelect.value = openingId;
+  }
+  function redrawHistory() {
+    chatStarted = chatHistory.length > 0;
+    chatMessages.replaceChildren();
+    chatInput.value = '';
+    chatInputRow.style.display = chatStarted ? 'block' : 'none';
+    btnChatStart.style.display = chatStarted ? 'none' : 'block';
+    chatWbTriggerBar.style.display = 'none';
+    chatPromptDebug.style.display = 'none';
+    chatPromptDebug.textContent = '';
+    chatWbIndicator.textContent = 'WB 0';
+    chatTokenIndicator.textContent = '~0 tok';
+    if (!chatStarted) {
+      const tip = document.createElement('p');
+      tip.className = 'ui-empty-tip';
+      tip.textContent = '选择开场后开始试聊，每个开场独立保存记录。';
+      chatMessages.appendChild(tip);
+      return;
+    }
+    const char = getCurrentCharData();
+    for (const msg of chatHistory) {
+      const npc = msg.role === 'assistant';
+      renderMessage(msg.role, npc ? char.name : getUserName(), npc ? applyDisplayRegex(msg.content, getRegexScripts()) : msg.content);
+    }
+    updateWbTriggerDisplay(buildTrialMessages().debug);
+  }
+  openingSelect?.addEventListener('change', () => {
+    if (chatBusy || !engineTryAllowed('card.design.save').ok) { openingSelect.value = openingId; return; }
+    openingId = openingSelect.value;
+    loadSessionForCurrentCard();
+    refreshFocusNpcOptions();
+    refreshOpenings();
+    redrawHistory();
+  });
+  window.addEventListener('card-builder-data-changed', refreshOpenings);
 
   function getDraftId() {
     if (typeof window.__getCurrentDraftId__ === 'function') {
@@ -130,7 +189,9 @@ export function initChatPlayground() {
       };
     });
     chatSession.updatedAt = Date.now();
-    saveChatSession(draftId, chatSession);
+    if (!saveChatSession(openingSessionId(draftId,openingId), chatSession)) {
+      appFeedback(null, {level:'warn',message:'试聊记录未保存，请检查浏览器存储空间。'});
+    }
     notifyChatSessionChanged();
   }
 
@@ -141,7 +202,7 @@ export function initChatPlayground() {
       chatHistory = [];
       return;
     }
-    chatSession = loadChatSession(draftId);
+    chatSession = loadChatSession(openingSessionId(draftId,openingId));
     chatHistory = (chatSession.messages || []).map(function(m) {
       return { id: m.id, role: m.role, content: m.content, at: m.at };
     });
@@ -167,6 +228,8 @@ export function initChatPlayground() {
 
   loadSessionForCurrentCard();
   refreshFocusNpcOptions();
+  refreshOpenings();
+
   if (chatFocusNpc) {
     chatFocusNpc.addEventListener('change', function() {
       chatSession.focusNpc = getFocusNpc();
@@ -177,8 +240,11 @@ export function initChatPlayground() {
     const scopeOn = document.getElementById('chatAdultScopeOn');
     if (scopeOn) scopeOn.checked = false;
     document.querySelectorAll('[data-chat-adult-scope]').forEach(el => { el.value = ''; });
+    openingId = 'main';
     loadSessionForCurrentCard();
     refreshFocusNpcOptions();
+    refreshOpenings();
+    redrawHistory();
   });
   window.addEventListener('worldbook-changed', refreshFocusNpcOptions);
 
@@ -226,6 +292,11 @@ export function initChatPlayground() {
   
   
   
+  function selectedGreeting() {
+    const option = openingOptions().find(o => o.key === openingId);
+    return option ? composeTrialGreeting(option.text,option.init,baselineLeavesFromEntries(getWorldbookEntries())) : '';
+  }
+
   function getCurrentCharData() {
     if (typeof window.__getChatCharacterPayload__ === 'function') {
       try {
@@ -238,7 +309,7 @@ export function initChatPlayground() {
           mesExample: p.mesExample || p.mes_example || '',
           systemPrompt: p.systemPrompt || p.system_prompt || '',
           creatorNotes: p.creatorNotes || '',
-          firstMes: p.firstMes || '你好。',
+          firstMes: openingId === 'main' ? p.firstMes || '你好。' : selectedGreeting(),
         };
       } catch (err) { /* fall through */ }
     }
@@ -341,6 +412,10 @@ export function initChatPlayground() {
 
     return triggered;
   }
+
+  window.__workTrialOptions__ = () => ({
+    rpCoreText:getRpCoreText(getCurrentCharData()), userName:getUserName(), scanDepth:getScanDepth(), presets:getPresetMessages(),
+  });
 
   function buildTrialMessages() {
     var char = getCurrentCharData();
@@ -650,6 +725,12 @@ export function initChatPlayground() {
   
   
   btnChatStart.addEventListener('click', function() {
+    if (chatBusy || !engineTryAllowed('card.design.save').ok) return;
+    if (openingId !== 'main' && !selectedGreeting().trim()) {
+      refreshOpenings();
+      appFeedback(null, { level:'warn', message:'备选开场为空或已变化，请重新选择。' });
+      return;
+    }
     var char = getCurrentCharData();
     if (!char.description && !char.firstMes) {
       appFeedback(null, {
@@ -688,6 +769,7 @@ export function initChatPlayground() {
 
   btnChatReset.addEventListener('click', async function() {
     if (chatBusy) return;
+    const oldCard = getDraftId(), oldOpening = openingId;
     var ok = await showConfirmDialog({
       icon: '🔄',
       title: '重置试聊？',
@@ -695,11 +777,12 @@ export function initChatPlayground() {
       okText: '重置',
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || chatBusy || getDraftId() !== oldCard || openingId !== oldOpening || !engineTryAllowed('card.design.save').ok) return;
     chatHistory = [];
     chatSession = emptyChatSession();
     chatStarted = false;
     persistChatSession();
+    refreshOpenings();
     btnChatStart.style.display = 'block';
     chatInputRow.style.display = 'none';
     chatWbTriggerBar.style.display = 'none';
@@ -793,6 +876,7 @@ export function initChatPlayground() {
       list = resolveSessionMessages(chatSession, chatSession.selection.messageIds);
     }
     return {
+      openingId, sessionId: openingSessionId(getDraftId(),openingId),
       started: chatStarted,
       busy: chatBusy,
       messageCount: chatHistory.length,
@@ -807,6 +891,7 @@ export function initChatPlayground() {
       }),
     };
   };
+  if (chatHistory.length) redrawHistory();
   window.__getChatMvuSnapshot__ = getMvuSnapshot;
   window.__openChatSelectionModal__ = runChatSelectionFlow;
   window.__promoteChatEpisode__ = runChatPromoteFlow;
